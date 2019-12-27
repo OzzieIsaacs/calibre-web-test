@@ -1,6 +1,6 @@
 # from secure_smtpd import SMTPServer
-# from gevent import monkey
-# monkey.patch_all()
+#from gevent import monkey
+#monkey.patch_all()
 
 from gsmtpd.server import SMTPServer
 import sys
