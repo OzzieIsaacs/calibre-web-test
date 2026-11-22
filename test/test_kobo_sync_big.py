@@ -44,7 +44,9 @@ class TestKoboSyncBig(ParallelTestCase):
             WebDriverWait(cls.driver, 5).until(EC.presence_of_element_located((By.ID, "flash_success")))
             cls.goto_page('user_setup')
             cls.check_element_on_page((By.ID, "config_create_kobo_token")).click()
-            time.sleep(1)
+            WebDriverWait(cls.driver, 10).until(
+                EC.text_to_be_present_in_element((By.CLASS_NAME, "well"), "/kobo/")
+            )
             link = cls.check_element_on_page((By.CLASS_NAME, "well"))
             cls.kobo_address = f'{host}:{cls.worker_port}/kobo/{re.findall(".*/kobo/(.*)", link.text)[0]}'
             cls.check_element_on_page((By.ID, "kobo_close")).click()
@@ -214,14 +216,14 @@ class TestKoboSyncBig(ParallelTestCase):
         for i in range(15, 120):
             self.get_book_details(i)
             self.check_element_on_page((By.ID, "add-to-shelf")).click()
-            self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'syncShelf')]")).click()
+            self.click_shelf_action((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'syncShelf')]"))
         time.sleep(3)
         data = self.sync_kobo()
         self.assertEqual(len(data[0][0]['ChangedTag']['Tag']['Items']), 105)
         # remove 103 books to shelf
         for i in range(15, 118):
             self.get_book_details(i)
-            self.check_element_on_page((By.XPATH, "//*[@id='remove-from-shelves']//a")).click()
+            self.click_shelf_action((By.XPATH, "//*[@id='remove-from-shelves']//a"))
         # sync, 2 books remaining
         data = self.sync_kobo()
         self.assertEqual(len(data[0][0]['ChangedTag']['Tag']['Items']), 2)

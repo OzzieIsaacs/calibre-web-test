@@ -8,6 +8,8 @@ import fcntl
 import json
 import logging
 import inspect
+import errno
+import socket
 from datetime import datetime
 from helper_func import save_logfiles, add_dependency, remove_dependency
 from helper_ui import ui_class
@@ -181,6 +183,14 @@ def acquire_resource(pool_name, wait=True, retry_interval=1, owner=None, worker_
 
             for resource, used in state[pool_name].items():
                 if not used:
+                    if pool_name == "port":
+                        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                            try:
+                                probe.bind(("0.0.0.0", int(resource)))
+                            except OSError as exc:
+                                if exc.errno == errno.EADDRINUSE:
+                                    continue
+                                raise
                     state[pool_name][resource] = True
                     _write_state(state)
                     # preserve int type for ports
