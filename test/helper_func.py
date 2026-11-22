@@ -383,20 +383,6 @@ def remove_dependency(py_version, names):
                     q.communicate()
 
 
-'''def kill_old_cps(port=8083):
-    for proc in process_iter():
-        try:
-            for conns in proc.net_connections(kind='inet'):
-                if conns.laddr.port == port:
-                    proc.send_signal(SIGKILL)  # or SIGKILL
-                    print('Killed old Calibre-Web instance')
-                    break
-        except (PermissionError, psutil.AccessDenied):
-            pass
-    # Give Calibre-Web time to die
-    time.sleep(3)'''
-
-
 def kill_dead_cps(port, worker=-1, testclass=""):
     killed = False
     for proc in process_iter():
