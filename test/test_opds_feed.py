@@ -598,6 +598,60 @@ class TestOPDSFeed(ParallelTestCase):
                          auth=('admin', 'admin123'))
         self.assertEqual(200, r.status_code)
 
+    def test_opds_calibre_companion_restricted(self):
+        host = 'http://127.0.0.1:' + self.worker_port
+        auth = ('admin', 'admin123')
+
+        def new_uuids():
+            r = requests.get(host + '/opds/new', auth=auth)
+            self.assertEqual(200, r.status_code)
+            return [e['id'][9:] for e in self.get_opds_feed(r.text)['elements']]
+
+        all_uuids = new_uuids()
+        self.login('admin', 'admin123')
+        self.assertEqual(len(self.list_restrictions(RESTRICT_TAG_ME)), 0)
+        restriction_id = None
+        try:
+            self.add_restrictions('Gênot', allow=False)
+            restrictions = self.list_restrictions(RESTRICT_TAG_ME)
+            restriction_id = next((restriction['id'] for restriction in restrictions
+                                   if restriction['restriction'] == 'Gênot'), None)
+            self.assertIsNotNone(restriction_id)
+            close = self.check_element_on_page((By.ID, "restrict_close"))
+            self.assertTrue(close)
+            close.click()
+            time.sleep(2)
+
+            visible = new_uuids()
+            hidden = [u for u in all_uuids if u not in visible]
+            self.assertTrue(hidden)
+            for u in hidden:
+                r = requests.get(host + '/ajax/book/' + u, auth=auth)
+                self.assertEqual(200, r.status_code)
+                self.assertEqual('', r.text.strip())
+            # LIKE wildcards must not match anything
+            r = requests.get(host + '/ajax/book/%25', auth=auth)
+            self.assertEqual(200, r.status_code)
+            self.assertEqual('', r.text.strip())
+            # partial uuid must not match
+            r = requests.get(host + '/ajax/book/' + hidden[0][:8], auth=auth)
+            self.assertEqual(200, r.status_code)
+            self.assertEqual('', r.text.strip())
+            # visible books are still served
+            r = requests.get(host + '/ajax/book/' + visible[0], auth=auth)
+            self.assertEqual(200, r.status_code)
+            self.assertIn('title', r.json())
+        finally:
+            self.list_restrictions(RESTRICT_TAG_ME)
+            if restriction_id is not None:
+                self.delete_restrictions(restriction_id)
+            close = self.check_element_on_page((By.ID, "restrict_close"))
+            if close:
+                close.click()
+            time.sleep(2)
+            self.logout()
+            time.sleep(2)
+
     def test_opds_search(self):
         host = 'http://127.0.0.1:' + self.worker_port
         r = requests.get(host + '/opds', auth=('admin', 'admin123'))
