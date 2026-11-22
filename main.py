@@ -25,7 +25,7 @@ from test.config_test import CALIBRE_WEB_PATH, VENV_PYTHON, TEST_BASE
 from test.helper_certificate import generate_ssl_testing_files
 from test.helper_func import poweroff, finishing_notifier, result_move
 from test.helper_environment import environment
-from combine_results import combine_reports, OUTPUT_FILE, INPUT_DIR
+from combine_results import combine_reports, OUTPUT_FILE
 
 
 TEST_PACKAGE = "test"

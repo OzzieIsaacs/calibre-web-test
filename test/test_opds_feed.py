@@ -8,6 +8,8 @@ import re
 from urllib.parse import quote_plus
 
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 from helper_ui import RESTRICT_TAG_ME
 from helper_func import startup, wait_for_reboot
 
@@ -597,6 +599,64 @@ class TestOPDSFeed(ParallelTestCase):
         r = requests.get(host + '/ajax/book/' + entries['elements'][1]['id'][9:] + "/lulu",
                          auth=('admin', 'admin123'))
         self.assertEqual(200, r.status_code)
+
+    def test_opds_calibre_companion_restricted(self):
+        host = 'http://127.0.0.1:' + self.worker_port
+        auth = ('admin', 'admin123')
+
+        def new_uuids():
+            r = requests.get(host + '/opds/new', auth=auth)
+            self.assertEqual(200, r.status_code)
+            return [e['id'][9:] for e in self.get_opds_feed(r.text)['elements']]
+
+        all_uuids = new_uuids()
+        self.login('admin', 'admin123')
+        self.assertEqual(len(self.list_restrictions(RESTRICT_TAG_ME)), 0)
+        restriction_id = None
+        try:
+            self.add_restrictions('Gênot', allow=False)
+            restriction_id = 'd0'
+            row = WebDriverWait(self.driver, 10).until(
+                EC.visibility_of_element_located((By.CSS_SELECTOR, "a[data-pk='d0']")))
+            self.assertEqual('Gênot', row.text)
+            WebDriverWait(self.driver, 10).until(
+                EC.element_to_be_clickable((By.ID, "restrict_close"))).click()
+            time.sleep(2)
+
+            visible = new_uuids()
+            hidden = [u for u in all_uuids if u not in visible]
+            self.assertTrue(hidden)
+            for u in hidden:
+                r = requests.get(host + '/ajax/book/' + u, auth=auth)
+                self.assertEqual(200, r.status_code)
+                self.assertEqual('', r.text.strip())
+            # LIKE wildcards must not match anything
+            r = requests.get(host + '/ajax/book/%25', auth=auth)
+            self.assertEqual(200, r.status_code)
+            self.assertEqual('', r.text.strip())
+            # partial uuid must not match
+            r = requests.get(host + '/ajax/book/' + hidden[0][:8], auth=auth)
+            self.assertEqual(200, r.status_code)
+            self.assertEqual('', r.text.strip())
+            # visible books are still served
+            r = requests.get(host + '/ajax/book/' + visible[0], auth=auth)
+            self.assertEqual(200, r.status_code)
+            self.assertIn('title', r.json())
+        finally:
+            close = self.check_element_on_page((By.ID, "restrict_close"))
+            if close and close.is_displayed():
+                close.click()
+                time.sleep(2)
+            self.list_restrictions(RESTRICT_TAG_ME)
+            if restriction_id is not None:
+                WebDriverWait(self.driver, 10).until(
+                    EC.element_to_be_clickable((By.CSS_SELECTOR, "div[data-restriction-id='d0']")))
+                self.delete_restrictions(restriction_id)
+            WebDriverWait(self.driver, 10).until(
+                EC.element_to_be_clickable((By.ID, "restrict_close"))).click()
+            time.sleep(2)
+            self.logout()
+            time.sleep(2)
 
     def test_opds_search(self):
         host = 'http://127.0.0.1:' + self.worker_port
