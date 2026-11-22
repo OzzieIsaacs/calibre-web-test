@@ -963,6 +963,11 @@ class ui_class():
         # finally submit settings
         cls.driver.find_element(By.ID, "user_submit").click()
 
+    def click_shelf_action(self, locator):
+        action = self.check_element_on_page(locator)
+        action.click()
+        WebDriverWait(self.driver, 10).until(EC.staleness_of(action))
+
     def create_shelf(self, name, public=False, sync=None):
         self.goto_page('create_shelf')
         ele = self.check_element_on_page((By.ID,'title'))
@@ -1321,7 +1326,8 @@ class ui_class():
             bk['link'] = ele[0].getchildren()[0].attrib['href']
             bk['read'] = bool(ele[0].getchildren()[0].xpath(".//span[contains(@class, 'read')]"))
             bk['id'] = bk['link'][6:]
-            bk['ele'] = cls.check_element_on_page((By.XPATH,"//a[@href='"+bk['link']+"']//img"))
+            bk['ele'] = cls.check_element_on_page(
+                (By.XPATH, "//div[contains(@class, 'load-more')]//a[@href='" + bk['link'] + "']//img"))
             bk['title']= meta[0].getchildren()[0].text
             authors = meta[1].getchildren()
             bk['author'] = [a.text for a in authors if a.text != '&' and a.attrib.get('class') != 'author-name author-hidden']
@@ -1521,9 +1527,11 @@ class ui_class():
         if id > 0:
             cls.driver.get(root_url + "/book/" + str(id))
             ret['id'] = id
-        else:
+        WebDriverWait(cls.driver, 30).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, ".book-meta"))
+        )
+        if id <= 0:
             ret['id'] = int(cls.driver.current_url.split("/")[-1])
-        cls.check_element_on_page((By.TAG_NAME,"h2"))
         try:
             parser = lxml.etree.HTMLParser()
             html = cls.driver.page_source
@@ -1545,8 +1553,12 @@ class ui_class():
                 only_lang = languages[0].text.split(': ')[1].lstrip()
                 ret['languages'] = only_lang.split(', ')
 
-            ids = tree.findall(".//*[@class='identifiers']//a")
-            ret['identifier'] = [{id.text:id.attrib['href']} for id in ids]
+            ids = tree.xpath(".//*[@class='identifiers']//a | .//*[@class='identifiers']//span[@data-identifier-value]")
+            ret['identifier'] = [
+                {identifier.text: identifier.attrib['href'] if identifier.tag == 'a'
+                 else identifier.attrib['data-identifier-value']}
+                for identifier in ids
+            ]
 
             # find cover
             ret['cover'] = tree.find(".//*[@class='cover']//img").attrib['src']

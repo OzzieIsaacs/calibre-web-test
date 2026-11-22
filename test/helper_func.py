@@ -1,6 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 import shutil
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from PIL import Image
 import re
 import requests
 import subprocess
@@ -164,8 +168,13 @@ def copy_calibre_web_for_test(app_dir):
 
 def startup(inst, pyVersion, config, login=True, host="http://127.0.0.1", port="8083", app_dir = "",
             env=None, parameter=None, work_path=None, only_startup=False, only_metadata=False,
-            split=False, lib_path="", lib_dest="", local_ssl=True):
+            split=False, lib_path="", lib_dest="", local_ssl=True, metadata_fixtures=False):
     copy_calibre_web_for_test(app_dir)
+    use_metadata_fixtures = metadata_fixtures and os.environ.get("CWT_LIVE_METADATA") != "1"
+    if use_metadata_fixtures:
+        fixture = os.path.join(base_path, "metadata_provider_fixture.py")
+        for provider in ("google", "comicvine", "amazon", "scholar"):
+            shutil.copy(fixture, os.path.join(app_dir, "cps", "metadata_provider", provider + ".py"))
     if not only_metadata:
         try:
             if not split:
@@ -188,6 +197,28 @@ def startup(inst, pyVersion, config, login=True, host="http://127.0.0.1", port="
             print('Metadata.db already present, might not be a clean version')
     command = [pyVersion, os.path.join(app_dir, u'cps.py')]
     my_env = os.environ.copy()
+    if use_metadata_fixtures:
+        cover = BytesIO()
+        Image.new("RGB", (300, 400), (220, 40, 40)).save(cover, format="JPEG")
+        cover_data = cover.getvalue()
+
+        class CoverHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path != "/cover.jpg":
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(cover_data)))
+                self.end_headers()
+                self.wfile.write(cover_data)
+
+        cover_server = ThreadingHTTPServer(("127.0.0.1", 0), CoverHandler)
+        inst.addClassCleanup(cover_server.server_close)
+        inst.addClassCleanup(cover_server.shutdown)
+        threading.Thread(target=cover_server.serve_forever, daemon=True).start()
+        my_env["CWT_METADATA_COVER_URL"] = f"http://127.0.0.1:{cover_server.server_port}/cover.jpg"
+        command.append("-l")
     if local_ssl:
         ca_cert = os.path.join(base_path, "files", "ca.cert.pem")
         if os.path.isfile(ca_cert):

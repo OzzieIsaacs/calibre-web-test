@@ -4,6 +4,7 @@ from base_test import ParallelTestCase
 import time
 import os
 import shutil
+import tempfile
 
 from helper_db import change_tag
 from config_test import SMB_LIB, base_path
@@ -240,6 +241,10 @@ class TestEditAuthorsSmb(ParallelTestCase):
         nested_hector_folder = os.path.join(SMB_LIB, 'hector Gonçalves', 'Hector Goncalves')
         if os.path.isdir(nested_hector_folder):
             shutil.rmtree(nested_hector_folder)
+        destination_author = os.path.join(SMB_LIB, 'hector Gonçalves')
+        os.makedirs(destination_author, exist_ok=True)
+        existing_folder = tempfile.mkdtemp(prefix='rename-merge-', dir=destination_author)
+        self.addCleanup(lambda: os.rmdir(existing_folder) if os.path.isdir(existing_folder) else None)
         # Author folder is not found due to utf characters not represented in filename
         self.edit_book(1, content={'authors': "Frodo Beutlin & Norbert Halagal & Liu Yang & hector Gonçalves"})
         self.assertFalse(self.check_element_on_page((By.ID, "flash_danger")))
@@ -257,6 +262,9 @@ class TestEditAuthorsSmb(ParallelTestCase):
         self.assertEqual(200, ret_code)
         ret_code, content = self.download_book(11, "admin", "admin123")
         self.assertEqual(200, ret_code)
+        self.assertTrue(os.path.isdir(existing_folder))
+        self.assertFalse(os.path.isdir(nested_hector_folder))
+        os.rmdir(existing_folder)
 
         # ToDo: currently empty folder Hector Goncalves remains
         self.edit_book(11, content={'authors': "hector Gonçalves & Unbekannt"})
