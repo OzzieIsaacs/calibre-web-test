@@ -11,7 +11,7 @@ import requests
 from selenium.webdriver.common.by import By
 from config_test import base_path, BOOT_TIME
 from helper_func import startup, get_Host_IP, wait_for_reboot
-from helper_ldap import TestLDAPServer
+from helper_ldap import LDAP_AUTH_UNAUTH, TestLDAPServer
 
 
 class TestLdapLogin(ParallelTestCase):
@@ -820,6 +820,49 @@ class TestLdapLogin(ParallelTestCase):
         self.assertTrue(self.check_element_on_page((By.ID, "flash_warning")))
         self.edit_user('user0', {'delete': 1})
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+
+    def test_ldap_opds_rejects_empty_password_with_unauthenticated_bind(self):
+        self.fill_basic_config({'config_ldap_provider_url': '127.0.0.1',
+                                'config_ldap_port': self.port,
+                                'config_ldap_authentication': 'Simple',
+                                'config_ldap_dn': 'ou=people,dc=calibreweb,dc=com',
+                                'config_ldap_serv_username': 'cn=root,dc=calibreweb,dc=com',
+                                'config_ldap_serv_password_e': 'secret',
+                                'config_ldap_user_object': '(uid=%s)',
+                                'config_ldap_group_object_filter': '',
+                                'config_ldap_openldap': 1,
+                                'config_anonbrowse': 0})
+        wait_for_reboot("127.0.0.1:" + self.worker_port)
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        self.server.relisten(config=1, port=int(self.port), encrypt=None, auth=LDAP_AUTH_UNAUTH)
+
+        self.create_user('user0', {'email': 'user0@example.com', 'password': '1234AbC*!',
+                                   'download_role': 1})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        try:
+            self.logout()
+            host = 'http://127.0.0.1:{}'.format(self.worker_port)
+            valid = ('user0', 'terces')
+            r = requests.get(host + '/opds', auth=valid, timeout=5)
+            self.assertEqual(200, r.status_code)
+            index = self.get_opds_index(r.text)
+            r = requests.get(host + index['Recently added Books']['link'], auth=valid, timeout=5)
+            self.assertEqual(200, r.status_code)
+            books = self.get_opds_feed(r.text)['elements']
+            self.assertTrue(books)
+            download = host + books[0]['download']
+            r = requests.get(download, auth=valid, timeout=15)
+            self.assertEqual(200, r.status_code)
+            self.assertTrue(r.content)
+
+            for url in (host + '/opds', host + index['Recently added Books']['link'], download):
+                for auth in (('user0', ''), ('user0', 'wrong'), ('nosuchuser', ''), None):
+                    r = requests.get(url, auth=auth, timeout=15)
+                    self.assertEqual(401, r.status_code, "Unexpected response for {} with {}".format(url, auth))
+        finally:
+            self.login('admin', 'admin123')
+            self.edit_user('user0', {'delete': 1})
+            self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
 
     def test_ldap_opds_download_book(self):
         self.fill_basic_config({'config_ldap_provider_url': '127.0.0.1',
