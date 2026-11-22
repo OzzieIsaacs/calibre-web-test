@@ -509,6 +509,98 @@ class TestMassEditBooksList(ParallelTestCase):
         self.assertEqual(bl['table'][1]['Languages']['text'], "Norwegian Bokmål")
         self.assertEqual(bl['table'][2]['Languages']['text'], "+")
 
+    def test_mass_remove_metadata(self):
+        bl = self.get_books_list(1)
+        fields = {
+            'categories': ('Categories', 'Mass remove orphan', 'Mass remove shared', 'nav_cat'),
+            'series': ('Series', 'Mass remove orphan', 'Mass remove shared', 'nav_serie'),
+            'languages': ('Languages', 'French', 'Italian', 'nav_lang'),
+            'publishers': ('Publishers', 'Mass remove orphan', 'Mass remove shared', 'nav_publisher'),
+        }
+        original = {
+            field: ["" if row[column]['text'] == "+" else row[column]['text'] for row in bl['table'][:3]]
+            for field, (column, _, _, _) in fields.items()
+        }
+        indices = [row['Series Index']['text'] for row in bl['table'][:3]]
+
+        for column, orphan, shared, _ in fields.values():
+            for row, value in enumerate((orphan, shared, shared)):
+                self.edit_table_element(bl['table'][row][column]['element'], value)
+                bl = self.get_books_list(-1)
+                self.assertEqual(value, bl['table'][row][column]['text'], column)
+
+        for field, (_, orphan, shared, page) in fields.items():
+            elements = self.goto_page(page)
+            self.assertIsNot(elements, False, page)
+            if field == 'series':
+                self.check_element_on_page((By.ID, 'list-button')).click()
+                elements = self.get_list_books_displayed()
+                names = [element['title'] for element in elements]
+            else:
+                names = [element.text for element in elements]
+            self.assertIn(orphan, names, page)
+            self.assertIn(shared, names, page)
+
+        bl = self.get_books_list(1)
+        bl['table'][0]['selector']['element'].click()
+        bl['table'][1]['selector']['element'].click()
+        self.check_element_on_page((By.ID, 'edit_selected_books')).click()
+        time.sleep(1)
+        self.check_element_on_page((By.ID, 'categories_remove')).click()
+        self.check_element_on_page((By.ID, 'edit_selected_confirm')).click()
+        time.sleep(1)
+        self.assertTrue(self.check_element_on_page((By.ID, 'flash_success')))
+        bl = self.get_books_list(-1)
+        self.assertEqual('+', bl['table'][0]['Categories']['text'])
+        self.assertEqual('+', bl['table'][1]['Categories']['text'])
+        self.assertEqual('Mass remove shared', bl['table'][2]['Categories']['text'])
+        for column, orphan, shared, _ in list(fields.values())[1:]:
+            self.assertEqual([orphan, shared, shared],
+                             [row[column]['text'] for row in bl['table'][:3]], column)
+
+        for row, value in enumerate(('Mass remove orphan', 'Mass remove shared')):
+            self.edit_table_element(bl['table'][row]['Categories']['element'], value)
+            bl = self.get_books_list(-1)
+
+        bl['table'][0]['selector']['element'].click()
+        bl['table'][1]['selector']['element'].click()
+        self.check_element_on_page((By.ID, 'edit_selected_books')).click()
+        time.sleep(1)
+        for field in fields:
+            checkbox = self.check_element_on_page((By.ID, field + '_remove'))
+            input_field = self.check_element_on_page((By.ID, field + '_input'))
+            self.assertFalse(checkbox.is_selected(), field)
+            checkbox.click()
+            self.assertFalse(input_field.is_enabled(), field)
+            checkbox.click()
+            self.assertTrue(input_field.is_enabled(), field)
+            checkbox.click()
+        self.check_element_on_page((By.ID, 'edit_selected_confirm')).click()
+        time.sleep(1)
+        self.assertTrue(self.check_element_on_page((By.ID, 'flash_success')))
+        bl = self.get_books_list(-1)
+        for column, _, shared, _ in fields.values():
+            self.assertEqual(['+', '+', shared],
+                             [row[column]['text'] for row in bl['table'][:3]], column)
+        self.assertEqual(indices, [row['Series Index']['text'] for row in bl['table'][:3]])
+
+        for field, (_, orphan, shared, page) in fields.items():
+            elements = self.goto_page(page)
+            self.assertIsNot(elements, False, page)
+            if field == 'series':
+                elements = self.get_list_books_displayed()
+                names = [element['title'] for element in elements]
+            else:
+                names = [element.text for element in elements]
+            self.assertNotIn(orphan, names, page)
+            self.assertIn(shared, names, page)
+
+        bl = self.get_books_list(1)
+        for field, (column, _, _, _) in fields.items():
+            for row, value in enumerate(original[field]):
+                self.edit_table_element(bl['table'][row][column]['element'], value)
+                bl = self.get_books_list(-1)
+
     def test_mass_edit_read(self):
         self.get_book_details(13)
         # tick archive book in book details

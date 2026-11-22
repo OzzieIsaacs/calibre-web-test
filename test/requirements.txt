@@ -1,13 +1,13 @@
 requests>=2.25.0
 selenium>=4.0.0
 lxml>=4.0.0
-virtualenv>=20.20.0
+virtualenv>=21.14.13
 ldaptor>=16.0
 psutil>=3.0.0
 public>=0.0.0
 pycurl>=7.19.0
 pyOpenSSL>=26.0.0,<26.2.0
-Pillow >=7.1.0
+Pillow >=13.0.0
 diffimg >=0.2.0
 fpdf2>=2.3.1
 Pikepdf>=2.8.0
@@ -43,7 +43,7 @@ fs.googledrivefs>=1.7.0
 # E-Mailing results and uploading results to server
 keyring>=21.0.0
 paramiko>=3.4.0
-pdfkit>=0.6.0
+pdfkit>=1.0.0
 
 # redis limiter backend
 hiredis>=2.3.2

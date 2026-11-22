@@ -20,7 +20,7 @@ from helper_func import change_comic_meta
 @unittest.skipIf(is_unrar_not_present(), "Skipping convert, unrar not found")
 class TestEditAdditionalBooks(ParallelTestCase):
 
-    dependency = ["limit|py7zr", 'comicapi', 'rarfile']
+    dependency = ["limit|py7zr", 'limit|comicapi', 'rarfile']
 
     @classmethod
     def setUpClass(cls):
@@ -230,6 +230,15 @@ class TestEditAdditionalBooks(ParallelTestCase):
         self.assertEqual('Author Nameless', details['author'][0])
         self.assertEqual('2', details['series_index'])
         self.assertEqual('No S', details['series'])
+        with requests.session() as session:
+            login_page = session.get('http://127.0.0.1:{}/login'.format(self.worker_port))
+            token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', login_page.text)
+            payload = {'username': 'admin', 'password': 'admin123', 'submit': '', 'next': '/',
+                       'remember_me': 'on', 'csrf_token': token.group(1)}
+            session.post('http://127.0.0.1:{}/login'.format(self.worker_port), data=payload)
+            response = session.get('http://127.0.0.1:{}'.format(self.worker_port) + details['cover'])
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(8936, len(response.content))
         self.delete_book(int(self.driver.current_url.split('/')[-1]))
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
         self.fill_basic_config({'config_uploading': 0})
