@@ -21,7 +21,7 @@ class TestLoadMetadata(ParallelTestCase):
                     port=cls.worker_port,
                     app_dir=cls.app_dir,
                     env={"APP_MODE": "test", "CALIBRE_PORT": cls.worker_port},
-                    lib_dest=cls.temp_dir)
+                    lib_dest=cls.temp_dir, metadata_fixtures=True)
             time.sleep(3)
         except Exception as e:
             cls._handle_setup_failure(e)

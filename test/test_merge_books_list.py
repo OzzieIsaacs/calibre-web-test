@@ -53,8 +53,7 @@ class TestMergeBooksList(ParallelTestCase):
         os.rmdir(sub_folder)
         self.assertTrue(os.path.isdir(book_path1))
         self.assertEqual(0, len([name for name in os.listdir(book_path1) if os.path.isfile(name)]))
-        self.get_book_details(4)
-        self.assertTrue(self.check_element_on_page((By.ID, "flash_danger")))
+        self.check_deleted_book(4)
 
         # change permission of folder -> delete denied because of access rights
         book_path = os.path.join(self.temp_dir, 'John Doe', 'Buuko (7)')

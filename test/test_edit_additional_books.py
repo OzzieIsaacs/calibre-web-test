@@ -336,8 +336,7 @@ class TestEditAdditionalBooks(ParallelTestCase):
         os.rmdir(sub_folder)
         self.assertTrue(os.path.isdir(book_path1))
         self.assertEqual(0, len([name for name in os.listdir(book_path1) if os.path.isfile(name)]))
-        self.get_book_details(1)
-        self.assertTrue(self.check_element_on_page((By.ID, "flash_danger")))
+        self.check_deleted_book(1)
 
         details = self.get_book_details(7)
         self.assertTrue(os.path.isdir(os.path.join(self.temp_dir, 'John Doe')))
@@ -357,8 +356,7 @@ class TestEditAdditionalBooks(ParallelTestCase):
         # delete book author folder stays
         self.delete_book(7)
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
-        self.get_book_details(7)
-        self.assertTrue(self.check_element_on_page((By.ID, "flash_danger")))
+        self.check_deleted_book(7)
         self.assertTrue(os.path.isdir(os.path.join(self.temp_dir, 'John Doe')))
         # delete book -> author folder deleted
         self.delete_book(5)

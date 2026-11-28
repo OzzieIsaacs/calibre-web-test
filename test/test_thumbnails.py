@@ -5,6 +5,7 @@ from base_test import ParallelTestCase
 import os
 import shutil
 import time
+import requests
 from diffimg import diff
 from io import BytesIO
 
@@ -38,6 +39,24 @@ class TestThumbnails(ParallelTestCase):
             return covers and all(task['stat'] in (3, 4, 5) for task in covers)
 
         WebDriverWait(self.driver, 120, poll_frequency=0.25).until(finished)
+
+    def get_cover_bytes(self, image):
+        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", image)
+        image_url = WebDriverWait(self.driver, 10).until(
+            lambda _: image.get_property("currentSrc")
+            if image.get_property("complete") and image.get_property("naturalWidth") > 0 else False
+        )
+        response = requests.get(
+            image_url,
+            cookies={cookie["name"]: cookie["value"] for cookie in self.driver.get_cookies()},
+            headers={"User-Agent": self.driver.execute_script("return navigator.userAgent")},
+            allow_redirects=False,
+            timeout=10,
+        )
+        response.raise_for_status()
+        self.assertEqual(200, response.status_code)
+        self.assertTrue(response.headers["Content-Type"].startswith("image/"))
+        return response.content
 
     @classmethod
     def setUpClass(cls):
@@ -297,7 +316,7 @@ class TestThumbnails(ParallelTestCase):
         self.goto_page("nav_new")
         del_books = self.get_books_displayed()
         self.assertNotEqual(int(books[1][0]['id']), int(del_books[1][0]['id']))
-        old_list_cover = del_books[1][2]['ele'].screenshot_as_png
+        old_list_cover = self.get_cover_bytes(next(book['ele'] for book in del_books[1] if book['id'] == '112'))
         # cache unchanged
         self.assertEqual(book_thumbnail_reference + NUM_THUMBNAILS, count_files(thumbnail_cache_path))
         # restart calibre-web to update cover cache
@@ -314,7 +333,7 @@ class TestThumbnails(ParallelTestCase):
         time.sleep(2)
         self.goto_page("nav_new")
         cover_books = self.get_books_displayed()
-        list_cover = cover_books[1][2]['ele'].screenshot_as_png
+        list_cover = self.get_cover_bytes(next(book['ele'] for book in cover_books[1] if book['id'] == '112'))
         self.get_book_details(112)
         cover = self.check_element_on_page((By.ID, "detailcover")).screenshot_as_png
         self.assertGreaterEqual(diff(BytesIO(cover), BytesIO(old_cover), delete_diff_file=True), 0.025)
@@ -328,7 +347,7 @@ class TestThumbnails(ParallelTestCase):
         new_cover = self.check_element_on_page((By.ID, "detailcover")).screenshot_as_png
         self.goto_page("nav_new")
         cached_cover_books = self.get_books_displayed()
-        new_list_cover = cached_cover_books[1][2]['ele'].screenshot_as_png
+        new_list_cover = self.get_cover_bytes(next(book['ele'] for book in cached_cover_books[1] if book['id'] == '112'))
 
         self.assertGreaterEqual(diff(BytesIO(list_cover), BytesIO(new_list_cover), delete_diff_file=True), 0.035)
         self.assertAlmostEqual(diff(BytesIO(cover), BytesIO(new_cover), delete_diff_file=True), 0.0, delta=0.009)

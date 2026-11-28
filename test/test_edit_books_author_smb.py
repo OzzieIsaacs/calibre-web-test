@@ -4,6 +4,7 @@ from base_test import ParallelTestCase
 import time
 import os
 import shutil
+import tempfile
 
 from helper_db import change_tag
 from config_test import SMB_LIB, base_path
@@ -26,6 +27,26 @@ class TestEditAuthorsSmb(ParallelTestCase):
         except Exception as e:
             cls._handle_setup_failure(e)
             raise
+
+    def test_change_book_to_new_author(self):
+        old_path = os.path.join(SMB_LIB, "Leo Baskerville", "book8 (8)")
+        new_author = "Unique Regression Author"
+        new_author_path = os.path.join(SMB_LIB, new_author)
+        new_path = os.path.join(new_author_path, "book8 (8)")
+        self.assertTrue(os.path.isfile(os.path.join(old_path, "book8 - Leo Baskerville.epub")))
+        self.assertFalse(os.path.exists(new_author_path))
+
+        self.addCleanup(self.edit_book, 8, content={"authors": "Leo Baskerville"})
+        self.edit_book(8, content={"authors": new_author})
+        self.assertFalse(self.check_element_on_page((By.ID, "flash_danger")))
+        details = self.get_book_details(-1)
+        self.assertEqual([new_author], details["author"])
+        self.assertEqual("book8", details["title"])
+        self.assertTrue(os.path.isfile(os.path.join(new_path, "book8 - Unique Regression Author.epub")))
+        self.assertTrue(os.path.isfile(os.path.join(new_path, "cover.jpg")))
+        self.assertFalse(os.path.exists(old_path))
+        ret_code, content = self.download_book(8, "admin", "admin123")
+        self.assertEqual(200, ret_code)
 
     # One book of the author present
     def test_change_capital_one_author_one_book(self):
@@ -240,6 +261,10 @@ class TestEditAuthorsSmb(ParallelTestCase):
         nested_hector_folder = os.path.join(SMB_LIB, 'hector Gonçalves', 'Hector Goncalves')
         if os.path.isdir(nested_hector_folder):
             shutil.rmtree(nested_hector_folder)
+        destination_author = os.path.join(SMB_LIB, 'hector Gonçalves')
+        os.makedirs(destination_author, exist_ok=True)
+        existing_folder = tempfile.mkdtemp(prefix='rename-merge-', dir=destination_author)
+        self.addCleanup(lambda: os.rmdir(existing_folder) if os.path.isdir(existing_folder) else None)
         # Author folder is not found due to utf characters not represented in filename
         self.edit_book(1, content={'authors': "Frodo Beutlin & Norbert Halagal & Liu Yang & hector Gonçalves"})
         self.assertFalse(self.check_element_on_page((By.ID, "flash_danger")))
@@ -257,6 +282,9 @@ class TestEditAuthorsSmb(ParallelTestCase):
         self.assertEqual(200, ret_code)
         ret_code, content = self.download_book(11, "admin", "admin123")
         self.assertEqual(200, ret_code)
+        self.assertTrue(os.path.isdir(existing_folder))
+        self.assertFalse(os.path.isdir(nested_hector_folder))
+        os.rmdir(existing_folder)
 
         # ToDo: currently empty folder Hector Goncalves remains
         self.edit_book(11, content={'authors': "hector Gonçalves & Unbekannt"})
