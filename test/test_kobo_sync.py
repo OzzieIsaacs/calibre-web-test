@@ -36,7 +36,9 @@ class TestKoboSync(ParallelTestCase):
             WebDriverWait(cls.driver, 5).until(EC.presence_of_element_located((By.ID, "flash_success")))
             cls.goto_page('user_setup')
             cls.check_element_on_page((By.ID, "config_create_kobo_token")).click()
-            time.sleep(1)
+            WebDriverWait(cls.driver, 10).until(
+                EC.text_to_be_present_in_element((By.CLASS_NAME, "well"), "/kobo/")
+            )
             link = cls.check_element_on_page((By.CLASS_NAME, "well"))
             cls.kobo_adress = host + ':' + cls.worker_port + '/kobo/' + re.findall(".*/kobo/(.*)", link.text)[0]
             cls.check_element_on_page((By.ID, "kobo_close")).click()
@@ -195,21 +197,16 @@ class TestKoboSync(ParallelTestCase):
         r = changeSession.get(self.kobo_adress+'/v1/initialization', headers=TestKoboSync.header, timeout=10)
         self.assertEqual(r.status_code, 200)
         params = {'Filter': 'All', 'DownloadUrlFilter': 'Generic,Android', 'PrioritizeRecentReads':'true'}
-        data = {}
-        index = 0
+        data = []
         while True:
             r = changeSession.get(self.kobo_adress+'/v1/library/sync', params=params, headers=TestKoboSync.syncToken, timeout=10)
             self.assertEqual(r.status_code, 200)
             new_data = r.json()
+            data.extend(new_data)
             TestKoboSync.data = data
             TestKoboSync.syncToken = {'x-kobo-synctoken': r.headers['x-kobo-synctoken']}
-            if not 'x-kobo-sync' in r.headers:
-                if not index:
-                    TestKoboSync.data = new_data
-                    data = new_data
+            if 'x-kobo-sync' not in r.headers:
                 break
-            index += 1
-            data = new_data
         changeSession.close()
         return data
 
@@ -332,7 +329,7 @@ class TestKoboSync(ParallelTestCase):
         books = self.get_books_displayed()
         self.get_book_details(int(books[1][0]['id']))   # book no. 13
         self.check_element_on_page((By.ID, "add-to-shelf")).click()
-        self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'adminShelf')]")).click()
+        self.click_shelf_action((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'adminShelf')]"))
         # sync, check public shelf is not synced -> 0 entry
         time.sleep(2)
         data = self.sync_kobo()
@@ -345,9 +342,9 @@ class TestKoboSync(ParallelTestCase):
         books = self.get_books_displayed()
         self.get_book_details(int(books[1][0]['id']))   # book no. 13
         self.check_element_on_page((By.ID, "add-to-shelf")).click()
-        self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'privateShelf')]")).click()
+        self.click_shelf_action((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'privateShelf')]"))
         # ToDo works by change, because old entry is first one, click is independent of text
-        self.check_element_on_page((By.XPATH, "//*[@id='remove-from-shelves']//a")).click()
+        self.click_shelf_action((By.XPATH, "//*[@id='remove-from-shelves']//a"))
         time.sleep(3)
         data = self.sync_kobo()
         self.assertEqual(1, len(data), data)
@@ -614,19 +611,20 @@ class TestKoboSync(ParallelTestCase):
     def test_kobo_sync_selected_shelfs(self):
         data = self.inital_sync()
         self.assertEqual(4, len(data))
+        self.addCleanup(self.change_visibility_me, {"kobo_only_shelves_sync": 0})
         self.change_visibility_me({"kobo_only_shelves_sync": 1})
         # create private Shelf without sync, add book to it
         self.create_shelf("Unsyncd_shelf", sync=0)
         self.get_book_details(5)
         self.check_element_on_page((By.ID, "add-to-shelf")).click()
-        self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'Unsyncd_shelf')]")).click()
+        self.click_shelf_action((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'Unsyncd_shelf')]"))
 
         self.assertEqual(0, len(self.sync_kobo()))
 
         self.create_shelf("syncd_shelf_u1", sync=1)
         self.get_book_details(10)
         self.check_element_on_page((By.ID, "add-to-shelf")).click()
-        self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'syncd_shelf_u1')]")).click()
+        self.click_shelf_action((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'syncd_shelf_u1')]"))
         data3 = self.sync_kobo()  # 1 book synced, reading state changed as book was modified due to adding to shelf(?)
         self.assertIn("NewTag", data3[1])
         self.assertIn("NewEntitlement", data3[0])
@@ -640,10 +638,11 @@ class TestKoboSync(ParallelTestCase):
         self.create_shelf("syncd_shelf_u2", sync=1)
         self.get_book_details(9)
         self.check_element_on_page((By.ID, "add-to-shelf")).click()
-        self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'syncd_shelf_u2')]")).click()
+        self.click_shelf_action((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'syncd_shelf_u2')]"))
         self.logout()
         self.login("admin","admin123")
-        self.assertEqual(0, len(self.sync_kobo()))  # nothing synced
+        remaining_changes = self.sync_kobo()
+        self.assertEqual([], remaining_changes)
 
         # Cleanup
         self.change_visibility_me({"kobo_only_shelves_sync": 0})

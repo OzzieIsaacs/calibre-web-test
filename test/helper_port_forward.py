@@ -24,17 +24,20 @@ class Forward:
             return False
 
 class SocketForwardServer(threading.Thread):
-    input_list = []
-    channel = {}
-
     def __init__(self, host=None, port=None, socket_file=None):
         threading.Thread.__init__(self)
         self.stop = False
+        self.input_list = []
+        self.channel = {}
         self.socket_file = socket_file
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.server.bind((host, port))
-        self.server.listen()
+        try:
+            self.server.bind((host, port))
+            self.server.listen()
+        except OSError:
+            self.server.close()
+            raise
 
     def run(self):
         self.input_list.append(self.server)

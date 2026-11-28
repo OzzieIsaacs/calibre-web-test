@@ -430,7 +430,7 @@ class ui_class():
 
 
     @classmethod
-    def fill_basic_config(cls, elements=None):
+    def fill_basic_config(cls, elements=None, reboot_address=None):
         if not cls.check_user_logged_in('admin'):
             cls.login('admin', 'admin123')
             time.sleep(1)
@@ -440,7 +440,7 @@ class ui_class():
                 cls.login('admin', 'admin123')
                 time.sleep(1)
             if not cls.goto_page('basic_config'):
-                wait_for_reboot(f"http://127.0.0.1:{cls.worker_port}")
+                wait_for_reboot(reboot_address or f"http://127.0.0.1:{cls.worker_port}")
                 if not cls.goto_page('basic_config'):
                     now = datetime.datetime.now().strftime("%H:%M:%S")
                     print(f"[Worker {cls.worker_id}] {now} - {cls.__name__} basic_config page not reached")
@@ -1031,6 +1031,11 @@ class ui_class():
         # finally submit settings
         cls.driver.find_element(By.ID, "user_submit").click()
 
+    def click_shelf_action(self, locator):
+        action = self.check_element_on_page(locator)
+        action.click()
+        WebDriverWait(self.driver, 10).until(EC.staleness_of(action))
+
     def create_shelf(self, name, public=False, sync=None):
         self.goto_page('create_shelf')
         ele = self.check_element_on_page((By.ID,'title'))
@@ -1397,7 +1402,8 @@ class ui_class():
                 ".//span[contains(concat(' ', normalize-space(@class), ' '), ' read ')"
                 " or contains(concat(' ', normalize-space(@class), ' '), ' cover-check-badge ')]"))
             bk['id'] = bk['link'][6:]
-            bk['ele'] = cls.check_element_on_page((By.XPATH,"//a[@href='"+bk['link']+"']//img"))
+            bk['ele'] = cls.check_element_on_page(
+                (By.XPATH, "//div[contains(@class, 'load-more')]//a[@href='" + bk['link'] + "']//img"))
             bk['title']= meta[0].getchildren()[0].text
             authors = meta[1].getchildren()
             bk['author'] = [a.text for a in authors if a.text != '&' and a.attrib.get('class') != 'author-name author-hidden']
@@ -1596,6 +1602,12 @@ class ui_class():
             books.append(bk)
         return books
 
+    def check_deleted_book(self, book_id):
+        root_url = "http://127.0.0.1:" + self.worker_port
+        self.driver.get(root_url + "/book/" + str(book_id))
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_danger")))
+        self.assertEqual(root_url + "/", self.driver.current_url)
+
     @classmethod
     def get_book_details(cls,id=-1, root_url=None):
         if root_url is None:
@@ -1604,9 +1616,11 @@ class ui_class():
         if id > 0:
             cls.driver.get(root_url + "/book/" + str(id))
             ret['id'] = id
-        else:
+        WebDriverWait(cls.driver, 30).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, ".book-meta"))
+        )
+        if id <= 0:
             ret['id'] = int(cls.driver.current_url.split("/")[-1])
-        cls.check_element_on_page((By.TAG_NAME,"h2"))
         try:
             parser = lxml.etree.HTMLParser()
             html = cls.driver.page_source
@@ -1634,10 +1648,12 @@ class ui_class():
                 only_lang = languages[0].text.split(': ')[1].lstrip()
                 ret['languages'] = only_lang.split(', ')
 
-            ids = tree.xpath(".//*[@class='identifiers']//*[self::a or self::span[@title]]")
+            ids = tree.xpath(".//*[@class='identifiers']//*[self::a or self::span[@title or @data-identifier-value]]")
             ret['identifier'] = [
-                {identifier.text: identifier.get('href') if identifier.tag == 'a' else identifier.attrib['title']}
-                for identifier in ids]
+                {identifier.text: identifier.attrib['href'] if identifier.tag == 'a' else
+                 identifier.get('data-identifier-value', identifier.get('title'))}
+                for identifier in ids
+            ]
 
             # find cover
             ret['cover'] = tree.find(".//*[@class='cover']//img").attrib['src']

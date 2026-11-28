@@ -11,7 +11,7 @@ from helper_func import startup, wait_for_reboot
 
 class TestLoadMetadataScholar(ParallelTestCase):
 
-    dependency = ["limit|bibtexparser", "scholarly", "beautifulsoup4"]
+    dependency = ["limit|bibtexparser", "limit|scholarly", "beautifulsoup4"]
 
     @classmethod
     def setUpClass(cls):
@@ -21,7 +21,7 @@ class TestLoadMetadataScholar(ParallelTestCase):
                     port=cls.worker_port,
                     app_dir=cls.app_dir,
                     env={"APP_MODE": "test", "CALIBRE_PORT": cls.worker_port},
-                    lib_dest=cls.temp_dir, local_ssl=False
+                    lib_dest=cls.temp_dir, local_ssl=False, metadata_fixtures=True
                     )
             time.sleep(3)
         except Exception as e:
@@ -71,6 +71,3 @@ class TestLoadMetadataScholar(ParallelTestCase):
         self.assertEqual(results[0]['publisher'], self.check_element_on_page((By.ID, "publisher")).get_attribute("value"))
         self.fill_basic_config({'config_uploading': 0})
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=10))
-
-
-

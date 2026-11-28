@@ -58,6 +58,7 @@ class TestSocket(ParallelTestCase):
                               env=my_env,
                               quotes=[0, 1])
         time.sleep(BOOT_TIME)
+        server = None
         try:
             # navigate to the application home page
             server = SocketForwardServer('localhost', int(self.port), socket_file)
@@ -75,6 +76,7 @@ class TestSocket(ParallelTestCase):
             self.check_element_on_page((By.ID, "username"))
 
             server.stop_server()
+            server.join(timeout=5)
 
             # Check server not reesponding on forwarded socket port
             try:
@@ -85,7 +87,10 @@ class TestSocket(ParallelTestCase):
             self.assertTrue(re.findall(r'Reached error page:\sabout:neterror\?e=connectionFailure', error))
 
         finally:
-            server.stop_server()
+            if server is not None:
+                server.stop_server()
+                if server.ident is not None:
+                    server.join(timeout=5)
             self.p.terminate()      # stop calibre-web
             self.p.stdout.close()
             self.p.stderr.close()
