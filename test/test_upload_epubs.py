@@ -2,7 +2,6 @@
 
 from base_test import ParallelTestCase
 import os
-import sqlite3
 import time
 from diffimg import diff
 from io import BytesIO
@@ -208,6 +207,25 @@ class TestUploadEPubs(ParallelTestCase):
         cover_image = self.check_element_on_page((By.ID, "detailcover")).screenshot_as_png
         self.delete_book(ci['id'])
         self.assertAlmostEqual(diff(BytesIO(original), BytesIO(cover_image), delete_diff_file=True), 0.0, delta=0.0001)
+
+        # EPUB 3 cover-image properties work without EPUB 2 metadata or a guide.
+        epub3_file = os.path.join(base_path, 'files', 'epub3_cover.epub')
+        ci = None
+        try:
+            change_epub_meta(epub3_file, meta={'title': "EPUB 3 Cover", 'creator': "Testo"},
+                             item={'change': {"find_id": "cover", 'id': 'cover.jpg',
+                                              'properties': 'nav cover-image scripted'}},
+                             guide={'delete': {"title": "Cover"}}, package_version='3.0')
+
+            ci = self.verify_upload(epub3_file)
+            cover_image = self.check_element_on_page((By.ID, "detailcover")).screenshot_as_png
+            self.assertAlmostEqual(diff(BytesIO(original), BytesIO(cover_image), delete_diff_file=True), 0.0,
+                                   delta=0.0001)
+        finally:
+            if ci:
+                self.delete_book(ci['id'])
+            if os.path.exists(epub3_file):
+                os.remove(epub3_file)
         os.remove(epub_file)
 
     def test_upload_epub_cover_formats(self):
