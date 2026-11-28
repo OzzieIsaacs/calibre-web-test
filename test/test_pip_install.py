@@ -6,43 +6,49 @@ import glob
 import time
 import os
 import shutil
+import subprocess
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from helper_func import kill_dead_cps, wait_for_reboot
 from config_test import base_path, CALIBRE_WEB_PATH
 from subproc_wrapper import process_open
-from build_release import make_release
 
 
 class TestPipInstall(ParallelTestCase):
 
     package_path = None
+    hidden_dependency = ["tomlkit", "build"]
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        subprocess.run([cls.py_version, "-m", "pip", "install", *cls.hidden_dependency], check=True)
         # startup function is not called, therefore direct print
         cls.driver = webdriver.Firefox()
+        cls.addClassCleanup(cls.driver.quit)
         cls.driver.implicitly_wait(10)
         cls.driver.maximize_window()
         shutil.rmtree(cls.temp_dir, ignore_errors=True)
         shutil.copytree(os.path.join(base_path, 'Calibre_db'), cls.temp_dir)
-        #generate pypi install package
-        args = make_release.parse_arguments(['-p'])
-        make_release.main(args)
-        result = glob.glob(os.path.join(CALIBRE_WEB_PATH, "dist", "*.whl"))
-        if not result:
-            os.chdir(os.path.dirname(os.path.abspath(__file__)))
-            raise FileNotFoundError("Whl file not found for pip, aborting pip install test")
+        shutil.copytree(os.path.join(CALIBRE_WEB_PATH, 'cps'), os.path.join(cls.app_dir, 'cps'),
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.HOMEDIR'))
+        for filename in ('cps.py', 'requirements.txt', 'optional-requirements.txt',
+                         'pyproject.toml', 'MANIFEST.in', 'README.md', 'LICENSE'):
+            shutil.copy(os.path.join(CALIBRE_WEB_PATH, filename), cls.app_dir)
+        release_script = os.path.abspath(os.path.join(base_path, '..', 'build_release', 'make_release.py'))
+        subprocess.run([cls.py_version, release_script, '-p', '--project-dir', cls.app_dir],
+                       cwd=cls.app_dir, check=True)
+        result = glob.glob(os.path.join(cls.app_dir, "dist", "*.whl"))
+        if len(result) != 1:
+            raise RuntimeError("Expected exactly one wheel for pip install test, found: {}".format(result))
         # generate new venv python
         cls.package_path = cls.app_dir + "_pack"
+        cls.addClassCleanup(shutil.rmtree, cls.package_path, ignore_errors=True)
         virtualenv.cli_run([cls.package_path, "--clear"])
         # venv.create(cls.package_path, clear=True, with_pip=True)
         package_python = os.path.join(cls.package_path, "bin", "python3")
-        with process_open([package_python, "-m", "pip", "install", result[0]]) as p:
-            p.wait()
-            p.stdout.readlines()
+        subprocess.run([package_python, "-m", "pip", "install", result[0]], check=True)
 
     def setUp(self):
         try:
@@ -52,12 +58,8 @@ class TestPipInstall(ParallelTestCase):
 
     @classmethod
     def tearDownClass(cls):
-        shutil.rmtree(os.path.join(CALIBRE_WEB_PATH, "dist"), ignore_errors=True)
-        shutil.rmtree(cls.package_path, ignore_errors=True)
         # close the browser window
-        os.chdir(base_path)
         kill_dead_cps(cls.worker_port)
-        cls.driver.quit()
         try:
             os.remove(os.path.join(cls.app_dir, 'app.db'))
         except Exception:

@@ -91,14 +91,14 @@ def update_requirements_cfg():
         cfg.write(configfile)
 
 
-def update_requirements():
+def update_requirements(project_dir=FILEPATH):
     # Update requirements in pyproject.toml file
     # cfg = tomlkit.TOMLDocument(os.path.join(FILEPATH, "pyproject.toml"))
-    with open(os.path.join(FILEPATH, "pyproject.toml"), 'r') as fp:
+    with open(os.path.join(project_dir, "pyproject.toml"), 'r') as fp:
         cfg = tomlkit.load(fp)
 
     print("* Updating pyproject.toml from requirements.txt")
-    with open(os.path.join(FILEPATH, "requirements.txt"), "r") as stream:
+    with open(os.path.join(project_dir, "requirements.txt"), "r") as stream:
         requirements = stream.readlines()
     result = list()
     for req in requirements:
@@ -117,7 +117,7 @@ def update_requirements():
     # tomlkit.item
     # cfg['project']['dependencies'].add(result[-1], multiline=True)
 
-    with open(os.path.join(FILEPATH, "optional-requirements.txt"), "r") as stream:
+    with open(os.path.join(project_dir, "optional-requirements.txt"), "r") as stream:
         opt_requirements = stream.readlines()
 
     print("* Updating pyproject.toml from optional-requirements.txt")
@@ -143,7 +143,7 @@ def update_requirements():
             print("'{}' block updated".format(key))
         except KeyError:
             print("* Optional Requirement block '{}' not found in pyproject.toml".format(key.lower()))
-    with open(os.path.join(FILEPATH, "pyproject.toml"), 'w') as configfile:
+    with open(os.path.join(project_dir, "pyproject.toml"), 'w') as configfile:
         tomlkit.dump(cfg, configfile)
 
 
@@ -151,10 +151,15 @@ def parse_arguments(*args):
     parser = argparse.ArgumentParser(description='Build files installer files of Calibre-web\n', prog='make_release.py')
     parser.add_argument('-u', action='store_true', help='Update setup.cfg file')
     parser.add_argument('-p', action='store_true', help='Only generate pypi package file')
-    return parser.parse_args(*args)
+    parser.add_argument('--project-dir', default=FILEPATH,
+                        help='Project directory for -p/-u (defaults to the configured Calibre-Web checkout)')
+    parsed = parser.parse_args(*args)
+    if not (parsed.p or parsed.u) and os.path.abspath(parsed.project_dir) != os.path.abspath(FILEPATH):
+        parser.error('--project-dir requires -p or -u')
+    return parsed
 
 
-def prepare_folders():
+def prepare_folders(project_dir=FILEPATH):
     # create source folder
     try:
         os.makedirs('src')
@@ -187,51 +192,44 @@ def prepare_folders():
     shutil.copy('cps.py', 'src/calibreweb/__main__.py')
     shutil.move('cps.py', 'src/calibreweb/__init__.py')
     shutil.move('cps', 'src/calibreweb')
-    shutil.move(os.path.join(FILEPATH, 'requirements.txt'), 'src/calibreweb/requirements.txt')
-    shutil.move(os.path.join(FILEPATH, 'optional-requirements.txt'), 'src/calibreweb/optional-requirements.txt')
+    shutil.move(os.path.join(project_dir, 'requirements.txt'), 'src/calibreweb/requirements.txt')
+    shutil.move(os.path.join(project_dir, 'optional-requirements.txt'), 'src/calibreweb/optional-requirements.txt')
     print('* Moving files to "src" directory')
 
 
-def generate_package():
-    prepare_folders()
+def generate_package(project_dir=FILEPATH):
+    prepare_folders(project_dir)
     # Change home-config setting
-    target_file = os.path.join(FILEPATH, "src", "calibreweb", "cps", "constants.py")
+    target_file = os.path.join(project_dir, "src", "calibreweb", "cps", "constants.py")
     change_config(target_file, "HOME_CONFIG", "True")
     print('* Change "homeconfig" settings to true')
 
     # Generate package
     print('* Generating package')
     error = False
-    p = process_open([sys.executable, "-m", "pip","install", "build"])
-    while p.poll() is None:
-        out = p.stdout.readline()
-        out != "" and print(out.strip("\n"))
-
-    p = process_open([sys.executable, "-m", "build"]) # ToDo: Check-error?: ,sout=sys.stdout, serr=sys.stderr)
-    p.communicate()[0]
-    p.wait()
-
-    # check successful
-    if p.returncode != 0:
-        print('## Error: package generation returned an error, aborting ##')
-        error = True
-
-    # Change home-config setting back
-    print('* Change "homeconfig" settings back to false')
-    change_config(target_file, "HOME_CONFIG", "False")
-
-    # move files back in original place
-    print('* Moving files back to origin')
-    shutil.move(os.path.join(FILEPATH, 'src', 'calibreweb', '__init__.py'), os.path.join(FILEPATH, 'cps.py'))
-    os.remove(os.path.join(FILEPATH, 'src/calibreweb/__main__.py'))
-    shutil.move(os.path.join(FILEPATH, 'src/calibreweb/cps'), FILEPATH)
-    shutil.move(os.path.join(FILEPATH, 'src/calibreweb/requirements.txt'), FILEPATH)
-    shutil.move(os.path.join(FILEPATH, 'src/calibreweb/optional-requirements.txt'), FILEPATH)
-
-    print('* Deleting "src" directory')
-    shutil.rmtree(os.path.join(FILEPATH, 'src'), ignore_errors=True)
-    print('* Deleting "build" directory')
-    shutil.rmtree(os.path.join(FILEPATH, 'build'), ignore_errors=True)
+    try:
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "build"])
+        p = process_open([sys.executable, "-m", "build"])
+        output, stderr = p.communicate()
+        if p.returncode != 0:
+            print(output)
+            print(stderr, file=sys.stderr)
+            print('## Error: package generation returned an error, aborting ##')
+            error = True
+    finally:
+        print('* Change "homeconfig" settings back to false')
+        change_config(target_file, "HOME_CONFIG", "False")
+        print('* Moving files back to origin')
+        shutil.move(os.path.join(project_dir, 'src', 'calibreweb', '__init__.py'),
+                    os.path.join(project_dir, 'cps.py'))
+        os.remove(os.path.join(project_dir, 'src/calibreweb/__main__.py'))
+        shutil.move(os.path.join(project_dir, 'src/calibreweb/cps'), project_dir)
+        shutil.move(os.path.join(project_dir, 'src/calibreweb/requirements.txt'), project_dir)
+        shutil.move(os.path.join(project_dir, 'src/calibreweb/optional-requirements.txt'), project_dir)
+        print('* Deleting "src" directory')
+        shutil.rmtree(os.path.join(project_dir, 'src'), ignore_errors=True)
+        print('* Deleting "build" directory')
+        shutil.rmtree(os.path.join(project_dir, 'build'), ignore_errors=True)
 
     return error
 
@@ -458,30 +456,42 @@ def create_deb_package():
     shutil.rmtree(os.path.join(FILEPATH, target_dir), ignore_errors=True)
     return False
 
-def clean_folders():
+def clean_folders(project_dir=FILEPATH):
     cache_folders = glob.glob('cps/**/__pycache__', recursive=True)
     for folder in cache_folders:
-        shutil.rmtree(os.path.join(FILEPATH, folder), ignore_errors=True)
-    shutil.rmtree(os.path.join(FILEPATH, "debian"), ignore_errors=True)
-    shutil.rmtree(os.path.join(FILEPATH, "executable"), ignore_errors=True)
-    shutil.rmtree(os.path.join(FILEPATH, "dist"), ignore_errors=True)
-    shutil.rmtree(os.path.join(FILEPATH, "src"), ignore_errors=True)
+        shutil.rmtree(os.path.join(project_dir, folder), ignore_errors=True)
+    shutil.rmtree(os.path.join(project_dir, "debian"), ignore_errors=True)
+    shutil.rmtree(os.path.join(project_dir, "executable"), ignore_errors=True)
+    shutil.rmtree(os.path.join(project_dir, "dist"), ignore_errors=True)
+    shutil.rmtree(os.path.join(project_dir, "src"), ignore_errors=True)
 
 def main(args):
-    update_requirements()
+    project_dir = os.path.abspath(args.project_dir)
+    if not (args.p or args.u) and project_dir != os.path.abspath(FILEPATH):
+        raise ValueError('--project-dir requires -p or -u')
+    workdir = os.getcwd()
+    try:
+        os.chdir(project_dir)
+        return build_release(args, project_dir)
+    finally:
+        os.chdir(workdir)
+
+
+def build_release(args, project_dir):
+    update_requirements(project_dir)
     if args.u:
         return 0
 
     # Change workdir to calibre folder
     workdir = os.getcwd()
-    os.chdir(FILEPATH)
+    os.chdir(project_dir)
 
     # clean old build results
-    clean_folders()
+    clean_folders(project_dir)
 
     # Generate pypi package
     # if package generation had an error stop
-    if generate_package():
+    if generate_package(project_dir):
         return 1
 
     if args.p:
