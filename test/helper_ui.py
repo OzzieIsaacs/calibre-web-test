@@ -1928,7 +1928,8 @@ class ui_class():
             webdriver.ActionChains(cls.driver).send_keys(Keys.ESCAPE).perform()
 
     @classmethod
-    def edit_book(cls, id=-1, content=dict(), custom_content=dict(), detail_v=False, root_url=None):
+    def edit_book(cls, id=-1, content=dict(), custom_content=dict(), detail_v=False, root_url=None,
+                  save_timeout=15):
         if root_url is None:
             root_url = f'http://127.0.0.1:{cls.worker_port}'
         if id > 0:
@@ -2017,7 +2018,7 @@ class ui_class():
         cls._robust_click((By.ID, "submit"))
         if form_valid:
             # wait for the page to be reloaded, otherwise following checks run on the old page
-            WebDriverWait(cls.driver, 15).until(EC.staleness_of(edit_form))
+            WebDriverWait(cls.driver, save_timeout).until(EC.staleness_of(edit_form))
             WebDriverWait(cls.driver, 10).until(
                 lambda d: d.execute_script("return document.readyState") == "complete")
         return
