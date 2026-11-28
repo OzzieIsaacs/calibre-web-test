@@ -572,13 +572,15 @@ def updateZip(zipname_new, zipname_org, filename, data):
 
 
 def change_epub_meta(zipname_new=None, zipname_org=DEFAULT_EPUB, meta={}, item={}, guide={}, meta_change={},
-                     package_version=None):
+                     package_version=None, package_prefix=None):
     with codecs.open(os.path.join(base_path, 'files', 'test.opf'), "r", "utf-8") as f:
         soup = BeautifulSoup(f.read(), "xml")
     for el in soup.find_all("meta"):
         el.prefix = ""
         el.namespace = ""
     soup.find("metadata").prefix = ""
+    if package_prefix is not None:
+        soup.find("package")["prefix"] = package_prefix
     for k, v in meta.items():
         if k == "author":
             pass
@@ -587,27 +589,36 @@ def change_epub_meta(zipname_new=None, zipname_org=DEFAULT_EPUB, meta={}, item={
             el.string = v
         else:
             new_element = soup.new_tag("dc:" + k)
-            new_element[k] = v
+            new_element.string = v
             soup.find("metadata").append(new_element)
 
     # handle meta_handle block
     for task, to_do in meta_change.items():
-        if task == 'create':
-            new_element = soup.new_tag("meta")
-            for key, value in to_do.items():
-                new_element[key] = value
+        if task in ('create', 'create_identifier', 'create_title', 'create_creator'):
+            for attrs in to_do if isinstance(to_do, list) else [to_do]:
+                tag = "meta" if task == 'create' else "dc:" + task.removeprefix('create_')
+                new_element = soup.new_tag(tag)
+                for key, value in attrs.items():
+                    if key == "string":
+                        new_element.string = value
+                    else:
+                        new_element[key] = value
                 soup.find("metadata").append(new_element)
         elif task == 'delete':
             for key, value in to_do.items():
                 soup.find(key).extract()
         if task == 'change':
-            element = soup.find(to_do.pop('find_title', None))
-            # to_do.pop('find_title', None)
-            for key, value in to_do.items():
-                if key == "string":
-                    element.string = value
-                else:
-                    element[key] = value
+            for attrs in to_do if isinstance(to_do, list) else [to_do]:
+                element = soup.find(attrs['find_title'])
+                for key, value in attrs.items():
+                    if key == 'find_title':
+                        continue
+                    if key == "string":
+                        element.string = value
+                    elif value is None:
+                        del element[key]
+                    else:
+                        element[key] = value
 
     # handle item block
     for task, to_do in item.items():
@@ -645,6 +656,37 @@ def change_epub_meta(zipname_new=None, zipname_org=DEFAULT_EPUB, meta={}, item={
         soup.find("package")["version"] = package_version
 
     updateZip(zipname_new, zipname_org, 'content.opf', str(soup))
+
+
+def change_epub_cover(zipname_new, zipname_org, resources, package_path=None):
+    """Copy an EPUB, replacing cover resources and optionally moving its package."""
+    if os.path.abspath(zipname_new) == os.path.abspath(zipname_org):
+        raise ValueError('Source and destination EPUB must differ')
+    with zipfile.ZipFile(zipname_org, 'r') as source:
+        container = BeautifulSoup(source.read('META-INF/container.xml'), 'xml')
+        rootfile = container.find('rootfile')
+        original_package = rootfile['full-path']
+        destination_package = package_path or original_package
+        if destination_package != original_package:
+            if destination_package in source.namelist():
+                raise ValueError('Destination package already exists in EPUB')
+            rootfile['full-path'] = destination_package
+        if original_package in resources or destination_package in resources or 'META-INF/container.xml' in resources:
+            raise ValueError('Cover resources cannot replace the package or container')
+        with zipfile.ZipFile(zipname_new, 'w') as target:
+            target.comment = source.comment
+            for entry in source.infolist():
+                if entry.filename in resources:
+                    continue
+                data = source.read(entry.filename)
+                name = entry.filename
+                if name == 'META-INF/container.xml' and destination_package != original_package:
+                    data = str(container).encode('utf-8')
+                elif name == original_package and destination_package != original_package:
+                    name = destination_package
+                target.writestr(entry if name == entry.filename else name, data)
+            for name, data in resources.items():
+                target.writestr(name, data)
 
 
 def change_comic_meta(zipname_new=None, zipname_org='./files/book1.cbz', element={}):
