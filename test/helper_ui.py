@@ -1519,6 +1519,12 @@ class ui_class():
             books.append(bk)
         return books
 
+    def check_deleted_book(self, book_id):
+        root_url = "http://127.0.0.1:" + self.worker_port
+        self.driver.get(root_url + "/book/" + str(book_id))
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_danger")))
+        self.assertEqual(root_url + "/", self.driver.current_url)
+
     @classmethod
     def get_book_details(cls,id=-1, root_url=None):
         if root_url is None:
