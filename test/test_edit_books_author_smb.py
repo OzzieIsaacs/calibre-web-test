@@ -28,6 +28,26 @@ class TestEditAuthorsSmb(ParallelTestCase):
             cls.driver.quit()
             cls.p.kill()
 
+    def test_change_book_to_new_author(self):
+        old_path = os.path.join(SMB_LIB, "Leo Baskerville", "book8 (8)")
+        new_author = "Unique Regression Author"
+        new_author_path = os.path.join(SMB_LIB, new_author)
+        new_path = os.path.join(new_author_path, "book8 (8)")
+        self.assertTrue(os.path.isfile(os.path.join(old_path, "book8 - Leo Baskerville.epub")))
+        self.assertFalse(os.path.exists(new_author_path))
+
+        self.addCleanup(self.edit_book, 8, content={"authors": "Leo Baskerville"})
+        self.edit_book(8, content={"authors": new_author})
+        self.assertFalse(self.check_element_on_page((By.ID, "flash_danger")))
+        details = self.get_book_details(-1)
+        self.assertEqual([new_author], details["author"])
+        self.assertEqual("book8", details["title"])
+        self.assertTrue(os.path.isfile(os.path.join(new_path, "book8 - Unique Regression Author.epub")))
+        self.assertTrue(os.path.isfile(os.path.join(new_path, "cover.jpg")))
+        self.assertFalse(os.path.exists(old_path))
+        ret_code, content = self.download_book(8, "admin", "admin123")
+        self.assertEqual(200, ret_code)
+
     # One book of the author present
     def test_change_capital_one_author_one_book(self):
         self.assertTrue(os.path.isfile(os.path.join(SMB_LIB, 'Leo Baskerville/book8 (8)',
