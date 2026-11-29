@@ -24,9 +24,9 @@ class TestLoadMetadataScholar(ParallelTestCase):
                     lib_dest=cls.temp_dir, local_ssl=False, metadata_fixtures=True
                     )
             time.sleep(3)
-        except Exception:
-            cls.driver.quit()
-            cls.p.kill()
+        except Exception as e:
+            cls._handle_setup_failure(e)
+            raise
 
     def test_load_metadata(self):
         self.fill_basic_config({'config_uploading': 1})

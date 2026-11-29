@@ -22,9 +22,8 @@ class TestOAuthLogin(ParallelTestCase):
                     env={"APP_MODE": "test", "CALIBRE_PORT": cls.worker_port},
                     lib_dest=cls.temp_dir)
         except Exception as e:
-            cls.log_class('setup failed')
-            cls.driver.quit()
-            cls.p.terminate()
+            cls._handle_setup_failure(e)
+            raise
 
     def test_visible_oauth(self):
         # set to default
@@ -73,7 +72,7 @@ class TestOAuthLogin(ParallelTestCase):
         wait_for_reboot(f"http://127.0.0.1:{self.worker_port}")
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
         # open settings
-        self.driver.find_elements(By.CLASS_NAME, "accordion-toggle")[3].click()
+        self.click_config_accordion("collapsefour")
         # check all 4 fields are empty
         self.assertEqual('', self.check_element_on_page((By.ID, "config_1_oauth_client_id")).get_attribute('value'))
         self.assertEqual('', self.check_element_on_page((By.ID, "config_1_oauth_client_secret")).get_attribute('value'))
