@@ -609,19 +609,25 @@ class TestOPDSFeed(ParallelTestCase):
             self.assertEqual(200, r.status_code)
             return [e['id'][9:] for e in self.get_opds_feed(r.text)['elements']]
 
+        def close_restrictions():
+            modal = self.driver.find_element(By.ID, 'restrictModal')
+            if modal.is_displayed():
+                self.driver.find_element(By.ID, 'restrict_close').click()
+                WebDriverWait(self.driver, 5).until(EC.invisibility_of_element(modal))
+                WebDriverWait(self.driver, 5).until(
+                    EC.invisibility_of_element_located((By.CLASS_NAME, 'modal-backdrop')))
+
+        restriction = (By.XPATH, "//table[@id='restrict-elements-table']//a[normalize-space(.)='Gênot']")
         all_uuids = new_uuids()
         self.login('admin', 'admin123')
         self.assertEqual(len(self.list_restrictions(RESTRICT_TAG_ME)), 0)
-        restriction_id = None
         try:
             self.add_restrictions('Gênot', allow=False)
-            restriction_id = 'd0'
-            row = WebDriverWait(self.driver, 10).until(
-                EC.visibility_of_element_located((By.CSS_SELECTOR, "a[data-pk='d0']")))
-            self.assertEqual('Gênot', row.text)
-            WebDriverWait(self.driver, 10).until(
-                EC.element_to_be_clickable((By.ID, "restrict_close"))).click()
-            time.sleep(2)
+            WebDriverWait(self.driver, 5).until(EC.presence_of_element_located(restriction))
+            close_restrictions()
+            self.assertIsNot(self.list_restrictions(RESTRICT_TAG_ME), False)
+            WebDriverWait(self.driver, 5).until(EC.presence_of_element_located(restriction))
+            close_restrictions()
 
             visible = new_uuids()
             hidden = [u for u in all_uuids if u not in visible]
@@ -643,18 +649,14 @@ class TestOPDSFeed(ParallelTestCase):
             self.assertEqual(200, r.status_code)
             self.assertIn('title', r.json())
         finally:
-            close = self.check_element_on_page((By.ID, "restrict_close"))
-            if close and close.is_displayed():
-                close.click()
-                time.sleep(2)
-            self.list_restrictions(RESTRICT_TAG_ME)
-            if restriction_id is not None:
-                WebDriverWait(self.driver, 10).until(
-                    EC.element_to_be_clickable((By.CSS_SELECTOR, "div[data-restriction-id='d0']")))
-                self.delete_restrictions(restriction_id)
-            WebDriverWait(self.driver, 10).until(
-                EC.element_to_be_clickable((By.ID, "restrict_close"))).click()
-            time.sleep(2)
+            close_restrictions()
+            self.assertIsNot(self.list_restrictions(RESTRICT_TAG_ME), False)
+            WebDriverWait(self.driver, 5).until(
+                lambda driver: driver.execute_script('return jQuery.active === 0'))
+            for entry in self.driver.find_elements(*restriction):
+                self.delete_restrictions(entry.get_attribute('data-pk'))
+                WebDriverWait(self.driver, 5).until(EC.staleness_of(entry))
+            close_restrictions()
             self.logout()
             time.sleep(2)
 

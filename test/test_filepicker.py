@@ -23,9 +23,9 @@ class TestFilePicker(ParallelTestCase):
                     lib_dest=cls.temp_dir,
                     only_startup=True, only_metadata=True)
             cls.login("admin", "admin123")
-        except Exception:
-            cls.driver.quit()
-            cls.p.kill()
+        except Exception as e:
+            cls._handle_setup_failure(e)
+            raise
 
     def test_filepicker_limited_file(self):
         filepicker = self.check_element_on_page((By.ID, "calibre_modal_path"))
@@ -68,9 +68,8 @@ class TestFilePicker(ParallelTestCase):
         self.assertTrue(self.check_element_on_page((By.ID, 'flash_success')))
         self.goto_page('basic_config')
         time.sleep(2)
-        accordions = self.driver.find_elements(by=By.CLASS_NAME, value='accordion-toggle')
         time.sleep(1)
-        accordions[0].click()
+        self.click_config_accordion("collapseone")
 
         input1 = self.check_element_on_page((By.ID, 'config_certfile'))
         filepicker1 = self.check_element_on_page((By.ID, 'certfile_path'))

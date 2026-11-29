@@ -20,9 +20,9 @@ class TestReadOnlyDatabase(ParallelTestCase):
                     env={"APP_MODE": "test", "CALIBRE_PORT": cls.worker_port},
                     lib_dest=cls.temp_dir)
             time.sleep(3)
-        except Exception:
-            cls.driver.quit()
-            cls.p.kill()
+        except Exception as e:
+            cls._handle_setup_failure(e)
+            raise
 
     @unittest.skipIf(os.name == 'nt', 'readonly database on windows is not checked')
     def test_readonly_path(self):
@@ -43,7 +43,8 @@ class TestReadOnlyDatabase(ParallelTestCase):
                                 'title': 'Buuko'})
         rights = os.stat(self.temp_dir).st_mode & 0o777
         os.chmod(self.temp_dir, 0o400)
-        self.get_book_details(9)
+        # Expect a database error page, not book details; get_book_details would reject the missing cover.
+        self.driver.get("http://127.0.0.1:{}/book/9".format(self.worker_port))
         element = self.check_element_on_page((By.XPATH, '//*[@title="Return to Database config"]'))
         self.assertTrue(element)
         element.click()
@@ -92,5 +93,3 @@ class TestReadOnlyDatabase(ParallelTestCase):
         book_path = os.path.join(self.temp_dir, 'John Doe', 'Buuko (9)')
         self.assertTrue(os.path.isdir(book_path))
         self.goto_page('nav_new')
-
-

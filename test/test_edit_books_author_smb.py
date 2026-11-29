@@ -25,8 +25,8 @@ class TestEditAuthorsSmb(ParallelTestCase):
                     lib_dest=SMB_LIB)
             time.sleep(3)
         except Exception as e:
-            cls.driver.quit()
-            cls.p.kill()
+            cls._handle_setup_failure(e)
+            raise
 
     def test_change_book_to_new_author(self):
         old_path = os.path.join(SMB_LIB, "Leo Baskerville", "book8 (8)")

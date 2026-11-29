@@ -3,10 +3,13 @@
 import unittest
 from base_test import ParallelTestCase
 import io
+import json
 import os
 import re
+import sqlite3
 import time
 import requests
+from googleapiclient.discovery import build
 from diffimg import diff
 from io import BytesIO
 
@@ -14,7 +17,7 @@ from selenium.webdriver.common.by import By
 from config_test import base_path, WAIT_GDRIVE, BOOT_TIME
 from helper_func import startup, wait_for_reboot
 
-from helper_gdrive import prepare_gdrive, connect_gdrive, check_path_gdrive
+from helper_gdrive import prepare_gdrive, connect_gdrive, check_path_gdrive, get_credentials
 
 
 # test editing books on gdrive
@@ -42,12 +45,8 @@ class TestEditBooksOnGdrive(ParallelTestCase):
             cls.fill_db_config({'config_google_drive_folder': 'test'})
             time.sleep(5)
         except Exception as e:
-            try:
-                cls.log_class(str(e))
-                cls.driver.quit()
-                cls.p.kill()
-            except Exception:
-                pass
+            cls._handle_setup_failure(e)
+            raise
 
     def wait_page_has_loaded(self):
         time.sleep(5)
@@ -636,33 +635,29 @@ class TestEditBooksOnGdrive(ParallelTestCase):
 
     def test_edit_custom_single_select(self):
         self.assertEqual(len(self.adv_search({u'custom_column_9': u'人物'})), 0)
-        self.get_book_details(5)
-        self.check_element_on_page((By.ID, "edit_book")).click()
-        self.edit_book(custom_content={u'Custom 人物 Enum': '人物'})
-        vals = self.get_book_details(5)
-        self.assertEqual(u'人物', vals['cust_columns'][0]['value'])
-        self.assertEqual(len(self.adv_search({u'custom_column_9': u'Alfa'})), 0)
-        self.assertEqual(len(self.adv_search({u'custom_column_9': u'人物'})), 1)
-        self.get_book_details(5)
-        self.check_element_on_page((By.ID, "edit_book")).click()
-        self.edit_book(custom_content={u'Custom 人物 Enum': ''})
+        try:
+            self.edit_book(5, custom_content={u'Custom 人物 Enum': '人物'}, save_timeout=60)
+            vals = self.get_book_details(5)
+            self.assertEqual(u'人物', vals['cust_columns'][0]['value'])
+            self.assertEqual(len(self.adv_search({u'custom_column_9': u'Alfa'})), 0)
+            self.assertEqual(len(self.adv_search({u'custom_column_9': u'人物'})), 1)
+        finally:
+            self.edit_book(5, custom_content={u'Custom 人物 Enum': ''}, save_timeout=60)
         vals = self.get_book_details(5)
         self.assertEqual(0, len(vals['cust_columns']))
 
     # change comments, add comments, delete comments
     def test_edit_custom_text(self):
         self.assertEqual(len(self.adv_search({u'custom_column_10': u'人 Ä'})), 0)
-        self.get_book_details(5)
-        self.check_element_on_page((By.ID, "edit_book")).click()
-        self.edit_book(custom_content={u'Custom Text 人物 *\'()&': u'Lulu 人 Ä'})
-        vals = self.get_book_details(5)
-        self.assertEqual(u'Lulu 人 Ä', vals['cust_columns'][0]['value'])
-        self.assertEqual(len(self.adv_search({u'custom_column_10': u'Koko'})), 0)
-        self.assertEqual(len(self.adv_search({u'custom_column_10': u'lu'})), 1)
-        self.assertEqual(len(self.adv_search({u'custom_column_10': u'人 Ä'})), 1)
-        self.get_book_details(5)
-        self.check_element_on_page((By.ID, "edit_book")).click()
-        self.edit_book(custom_content={u'Custom Text 人物 *\'()&': ''})
+        try:
+            self.edit_book(5, custom_content={u'Custom Text 人物 *\'()&': u'Lulu 人 Ä'}, save_timeout=60)
+            vals = self.get_book_details(5)
+            self.assertEqual(u'Lulu 人 Ä', vals['cust_columns'][0]['value'])
+            self.assertEqual(len(self.adv_search({u'custom_column_10': u'Koko'})), 0)
+            self.assertEqual(len(self.adv_search({u'custom_column_10': u'lu'})), 1)
+            self.assertEqual(len(self.adv_search({u'custom_column_10': u'人 Ä'})), 1)
+        finally:
+            self.edit_book(5, custom_content={u'Custom Text 人物 *\'()&': ''}, save_timeout=60)
         vals = self.get_book_details(5)
         self.assertEqual(0, len(vals['cust_columns']))
 
@@ -884,6 +879,9 @@ class TestEditBooksOnGdrive(ParallelTestCase):
         button.click()
         self.wait_page_has_loaded()
         time.sleep(5)
+        with sqlite3.connect(os.path.join(self.app_dir, 'app.db')) as connection:
+            channel = json.loads(connection.execute(
+                'SELECT config_google_drive_watch_changes_response FROM settings').fetchone()[0])
         # change book series content
         self.edit_book(5, content={'series': 'test'})
         self.wait_page_has_loaded()
@@ -892,11 +890,41 @@ class TestEditBooksOnGdrive(ParallelTestCase):
         self.assertEqual(book['series'], 'test')
         # upload new metadata.db from outside
         fs = connect_gdrive("test")
+        metadata_path = 'test/metadata.db'
+        metadata_id = fs.getinfo(metadata_path, namespaces=['sharing']).get('sharing', 'id')
+        drive = build('drive', 'v2', credentials=get_credentials(), cache_discovery=False)
+        change_id = drive.changes().list(
+            maxResults=1, fields='largestChangeId').execute()['largestChangeId']
         # upload unchanged database from hdd -> watch metadata should recognize this and replace current
         # used metadata.db
-        metadata = open(os.path.join(base_path, 'Calibre_db', 'metadata.db'), 'rb')
-        fs.upload(os.path.join('test', 'metadata.db').replace('\\', '/'), metadata)
-        metadata.close()
+        with open(os.path.join(base_path, 'Calibre_db', 'metadata.db'), 'rb') as metadata:
+            fs.upload(metadata_path, metadata)
+        fs.close()
+        deadline = time.monotonic() + 60
+        metadata_changed = False
+        while time.monotonic() < deadline and not metadata_changed:
+            page_token = None
+            while True:
+                page = drive.changes().list(
+                    startChangeId=int(change_id) + 1, pageToken=page_token,
+                    fields='nextPageToken,items(fileId)').execute()
+                metadata_changed = any(change.get('fileId') == metadata_id
+                                       for change in page.get('items', []))
+                page_token = page.get('nextPageToken')
+                if metadata_changed or not page_token:
+                    break
+            if not metadata_changed:
+                time.sleep(2)
+        self.assertTrue(metadata_changed, 'Uploaded database change was not returned by Google Drive')
+        # Registered external callbacks cannot route notifications to each parallel worker.
+        response = requests.post(
+            'http://127.0.0.1:{}/gdrive/watch/callback'.format(self.worker_port),
+            headers={'X-Goog-Channel-Token': 'target=calibreweb-watch_files',
+                     'X-Goog-Channel-Id': channel['id'],
+                     'X-Goog-Resource-Id': channel['resourceId'],
+                     'X-Goog-Resource-State': 'change'},
+            timeout=60)
+        self.assertEqual(200, response.status_code)
         loop = 0
         while loop < 6:
             loop += 1

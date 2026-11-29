@@ -20,9 +20,9 @@ class TestDeleteDatabase(ParallelTestCase):
                     lib_dest=cls.temp_dir
                     )
             time.sleep(3)
-        except Exception:
-            cls.driver.quit()
-            cls.p.kill()
+        except Exception as e:
+            cls._handle_setup_failure(e)
+            raise
 
     def test_delete_books_in_database(self):
         self.delete_book(1)
@@ -65,5 +65,6 @@ class TestDeleteDatabase(ParallelTestCase):
         list_element = self.goto_page("nav_cat")
         self.assertEqual(0, len(list_element))
         bl = self.get_books_list(1)
-        self.assertEqual(1, len(bl['table']))
-        self.assertEqual("No matching records found", bl['table'][0]['selector']['text'])
+        self.assertEqual(0, len(bl['table']))
+        empty_message = self.driver.find_element(By.CSS_SELECTOR, "#books-table tbody .no-records-found td")
+        self.assertEqual("No matching records found", empty_message.text)
