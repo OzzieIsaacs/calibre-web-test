@@ -67,11 +67,15 @@ class TestEbookConvertKepubify(ParallelTestCase):
     # set excecutable not existing and start convert
     # set excecutable non excecutable and start convert
     def test_convert_wrong_excecutable(self):
+        self.goto_page('nav_about')
+        element = self.check_element_on_page((By.XPATH, "//tr/th[text()='Kepubify']/following::td[1]"))
+        version = element.text
+        self.assertNotEqual(version, 'not installed')
         self.fill_basic_config({'config_kepubifypath':'/opt/kepubify/ebook-polish'})
         self.assertTrue(self.check_element_on_page((By.ID, "flash_danger")))
         self.goto_page('nav_about')
         element = self.check_element_on_page((By.XPATH, "//tr/th[text()='Kepubify']/following::td[1]"))
-        self.assertEqual(element.text, 'not installed')
+        self.assertEqual(element.text, version)
         details = self.get_book_details(1)
         self.assertFalse(details['kindlebtn'])
         details = self.get_book_details(5)
