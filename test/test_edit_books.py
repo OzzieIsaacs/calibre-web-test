@@ -13,6 +13,8 @@ from io import BytesIO
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 from selenium.common.exceptions import UnexpectedAlertPresentException
 from config_test import base_path, BOOT_TIME
 from helper_func import startup, createcbz
@@ -556,6 +558,51 @@ class TestEditBooks(ParallelTestCase):
         self.edit_book(custom_content={u'Custom 人物 Enum': ''})
         vals = self.get_book_details(5)
         self.assertEqual(0, len(vals['cust_columns']))
+
+    def test_delete_book_preserves_shared_custom_values(self):
+        enum_name = 'Custom 人物 Enum'
+        enum_value = 'Alfa'
+        existing_book = 5
+
+        self.assertTrue(self.goto_page('basic_config'))
+        upload_enabled = self.check_element_on_page((By.ID, 'config_uploading')).is_selected()
+        self.addCleanup(self.fill_basic_config, {'config_uploading': int(upload_enabled)})
+        self.fill_basic_config({'config_uploading': 1})
+        self.assertTrue(self.check_element_on_page((By.ID, 'flash_success'), timeout=BOOT_TIME))
+        self.assertTrue(self.navigate_to_user('admin'))
+        upload_role = self.check_element_on_page((By.ID, 'upload_role')).is_selected()
+        self.addCleanup(self.edit_user, 'admin', {'upload_role': int(upload_role)})
+        self.edit_user('admin', {'upload_role': 1})
+
+        self.assertEqual(0, len(self.adv_search({'custom_column_9': enum_value})))
+        details = self.get_book_details(existing_book)
+        self.assertNotIn(enum_name, [column['Text'] for column in details['cust_columns']])
+        self.addCleanup(self.edit_book, existing_book, custom_content={enum_name: ''})
+
+        self.goto_page('nav_new')
+        self.check_element_on_page((By.ID, 'btn-upload')).send_keys(
+            os.path.join(base_path, 'files', 'book.pdf'))
+        WebDriverWait(self.driver, BOOT_TIME).until(EC.url_matches(r'/admin/book/\d+$'))
+        new_book = int(self.driver.current_url.rsplit('/', 1)[1])
+        self.assertNotEqual(existing_book, new_book)
+        deleted = False
+        try:
+            self.edit_book(custom_content={enum_name: enum_value})
+            self.edit_book(existing_book, custom_content={enum_name: enum_value})
+            self.assertEqual(2, len(self.adv_search({'custom_column_9': enum_value})))
+
+            self.delete_book(new_book)
+            deleted = True
+            self.assertEqual(1, len(self.adv_search({'custom_column_9': enum_value})))
+            details = self.get_book_details(existing_book)
+            values = {column['Text']: column['value'] for column in details['cust_columns']}
+            self.assertEqual(enum_value, values[enum_name])
+        finally:
+            if not deleted:
+                self.delete_book(new_book)
+
+        self.edit_book(existing_book, custom_content={enum_name: ''})
+        self.assertEqual(0, len(self.adv_search({'custom_column_9': enum_value})))
 
     # change text, add text, delete text
     def test_edit_custom_text(self):
