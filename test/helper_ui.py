@@ -17,6 +17,7 @@ from selenium.webdriver.support.ui import WebDriverWait, Select
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import TimeoutException
 from selenium.common.exceptions import NoSuchElementException
+from selenium.common.exceptions import StaleElementReferenceException
 from helper_func import wait_for_reboot
 
 
@@ -219,14 +220,15 @@ class ui_class():
         if page_target in page:
             try:
                 for element in page[page_target]['click']:
+                    if element == (By.ID, "nav_about"):
+                        nav_about = cls.check_element_on_page((By.ID, "nav_about"), timeout=1)
+                        if not nav_about or not nav_about.is_displayed():
+                            profile_menu = cls.check_element_on_page((By.CSS_SELECTOR, "a.profileDrop"), timeout=1)
+                            if profile_menu:
+                                cls._robust_click((By.CSS_SELECTOR, "a.profileDrop"), timeout=5)
                     WebDriverWait(cls.driver, 5).until(EC.presence_of_element_located(element))
                     # goto Page
-                    if element[0] == By.ID:
-                        cls.driver.find_element(By.ID, element[1]).click()
-                    if element[0] == By.NAME:
-                        cls.driver.find_element(By.NAME, element[1]).click()
-                    if element[0] == By.CLASS_NAME:
-                        cls.driver.find_element(By.CLASS_NAME, element[1]).click()
+                    cls._robust_click(element, timeout=5)
 
                 # check if got to page
                 if page[page_target]['check'][0] == By.TAG_NAME:
@@ -1469,35 +1471,44 @@ class ui_class():
                 sep = "/ratings"
             elif sep == "formatslist ":
                 sep = "/formats"
-        b = cls.driver.find_elements(By.XPATH, "//*[@id='list']/div")
         books = list()
-        for book in b:
-            if not book.is_displayed():
-                continue
-            ele = book.find_elements(By.XPATH, ".//*")
-            bk = dict()
-            bk['x'] = book.location['x']
-            bk['y'] = book.location['y']
-            bk['link'] = ele[link].get_attribute('href')
-            bk['link'] = bk['link'][bk['link'].find(sep):]
-            bk['id'] = bk['link'].split('/')[-1] or "1"
-            if sep not in ["/language", "/formats"]:
-                try:
-                    int(bk['id'])
-                except ValueError:
-                    bk['id'] = "1"
-            if grid:
-                bk['ele'] = cls.check_element_on_page((By.XPATH,"//a[@href='"+bk['link']+"']//img"))
-                bk['count'] = None
-            else:
-                bk['count'] = ele[index-1].text
-                bk['ele'] = cls.check_element_on_page((By.XPATH,"//a[@href='"+bk['link']+"']"))
-            if not rating:
-                bk['title']= ele[index].text
-            else:
-                bk['title'] = str(len(book.find_elements(
-                    By.XPATH, ".//*[contains(concat(' ', normalize-space(@class), ' '), ' bi-star-fill ')]")))
-            books.append(bk)
+        for retry in range(3):
+            try:
+                cls.driver.execute_script("return document.readyState")
+                b = cls.driver.find_elements(By.XPATH, "//*[@id='list']/div")
+                books = list()
+                for book in b:
+                    if not book.is_displayed():
+                        continue
+                    ele = book.find_elements(By.XPATH, ".//*")
+                    bk = dict()
+                    bk['x'] = book.location['x']
+                    bk['y'] = book.location['y']
+                    bk['link'] = ele[link].get_attribute('href')
+                    bk['link'] = bk['link'][bk['link'].find(sep):]
+                    bk['id'] = bk['link'].split('/')[-1] or "1"
+                    if sep not in ["/language", "/formats"]:
+                        try:
+                            int(bk['id'])
+                        except ValueError:
+                            bk['id'] = "1"
+                    if grid:
+                        bk['ele'] = cls.check_element_on_page((By.XPATH,"//a[@href='"+bk['link']+"']//img"))
+                        bk['count'] = None
+                    else:
+                        bk['count'] = ele[index-1].text
+                        bk['ele'] = cls.check_element_on_page((By.XPATH,"//a[@href='"+bk['link']+"']"))
+                    if not rating:
+                        bk['title']= ele[index].text
+                    else:
+                        bk['title'] = str(len(book.find_elements(
+                            By.XPATH, ".//*[contains(concat(' ', normalize-space(@class), ' '), ' bi-star-fill ')]")))
+                    books.append(bk)
+                break
+            except StaleElementReferenceException:
+                if retry == 2:
+                    raise
+                time.sleep(0.2)
         if grid:
             return sorted(books, key=cmp_to_key(cust_compare))
         return books
