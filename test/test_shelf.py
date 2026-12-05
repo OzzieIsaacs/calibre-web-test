@@ -354,6 +354,59 @@ class TestShelf(ParallelTestCase):
         self.verify_order("shelf", order=order)
         self.delete_shelf("button_order")
 
+    def test_public_shelf_sort_requires_edit_permission(self):
+        self.create_shelf('sort_guard', True)
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        for book_id in [1, 8, 5]:
+            self.get_book_details(book_id)
+            self.check_element_on_page((By.ID, "add-to-shelf")).click()
+            self.check_element_on_page((By.XPATH, "//ul[@id='add-to-shelves']/li/a[contains(.,'sort_guard')]")).click()
+
+        shelf = self.list_shelfs('sort_guard (Public)')
+        self.assertTrue(shelf)
+        shelf_id = shelf['id']
+
+        admin_session = requests.session()
+        login_page = admin_session.get('http://127.0.0.1:{}/login'.format(self.worker_port))
+        token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', login_page.text)
+        payload = {'username': 'admin', 'password': 'admin123', 'submit': "", 'next': "/", "remember_me": "on",
+                   "csrf_token": token.group(1)}
+        admin_session.post('http://127.0.0.1:{}/login'.format(self.worker_port), data=payload, timeout=5)
+        response = admin_session.get('http://127.0.0.1:{}/shelf/{}/abc'.format(self.worker_port, shelf_id), timeout=5)
+        self.assertEqual(200, response.status_code)
+
+        self.list_shelfs('sort_guard (Public)')['ele'].click()
+        order_after_admin_sort = [book['id'] for book in self.get_shelf_books_displayed()]
+
+        self.create_user('shelf_viewer', {'password': '123AbC*!', 'email': 'shelf_viewer@a.b', 'edit_shelf_role': 0})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        viewer_session = requests.session()
+        login_page = viewer_session.get('http://127.0.0.1:{}/login'.format(self.worker_port))
+        token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', login_page.text)
+        payload = {'username': 'shelf_viewer', 'password': '123AbC*!', 'submit': "", 'next': "/", "remember_me": "on",
+                   "csrf_token": token.group(1)}
+        viewer_session.post('http://127.0.0.1:{}/login'.format(self.worker_port), data=payload, timeout=5)
+        response = viewer_session.get('http://127.0.0.1:{}/shelf/{}/zyx'.format(self.worker_port, shelf_id),
+                                      allow_redirects=False, timeout=5)
+        self.assertEqual(302, response.status_code)
+        self.assertTrue(response.headers.get("Location", "").endswith('/shelf/{}'.format(shelf_id)))
+
+        self.driver.get('http://127.0.0.1:{}/shelf/{}'.format(self.worker_port, shelf_id))
+        order_after_viewer_sort = [book['id'] for book in self.get_shelf_books_displayed()]
+        self.assertEqual(order_after_admin_sort, order_after_viewer_sort)
+
+        response = admin_session.get('http://127.0.0.1:{}/shelf/{}/zyx'.format(self.worker_port, shelf_id), timeout=5)
+        self.assertEqual(200, response.status_code)
+        self.driver.get('http://127.0.0.1:{}/shelf/{}'.format(self.worker_port, shelf_id))
+        order_after_admin_reverse = [book['id'] for book in self.get_shelf_books_displayed()]
+        self.assertNotEqual(order_after_admin_sort, order_after_admin_reverse)
+
+        viewer_session.close()
+        admin_session.close()
+        self.edit_user('shelf_viewer', {'delete': 1})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        self.delete_shelf('sort_guard (Public)')
+
     # change shelf from public to private type
     def test_public_private_shelf(self):
         self.create_shelf('shelf_public', True)
@@ -643,4 +696,3 @@ class TestShelf(ParallelTestCase):
         r.close()
         self.edit_user("tester", {"delete": 1})
         self.delete_shelf("access")
-
