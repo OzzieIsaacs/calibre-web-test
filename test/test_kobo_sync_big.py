@@ -501,3 +501,67 @@ class TestKoboSyncBig(ParallelTestCase):
         self.assertLess(len(r.content), 8000)
         new_session.close()
         shutil.rmtree(thumbnail_cache_path, ignore_errors=True)
+
+    def test_kobo_sync_uses_configured_limit_below_100(self):
+        test_limit = 37
+        username = "sync_limit_user"
+        host = f'http://{get_Host_IP()}:{self.worker_port}'
+        user_created = False
+
+        try:
+            self.fill_basic_config({'config_kobo_sync_limit': test_limit})
+            self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+
+            self.driver.get(host)
+            self.create_user(username, {'password': '123AbC*!', 'email': 'limit@b.com', 'download_role': 1})
+            self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+            user_created = True
+
+            self.navigate_to_user(username)
+            self.check_element_on_page((By.ID, "config_create_kobo_token")).click()
+            link = self.check_element_on_page((By.CLASS_NAME, "well"))
+            user_kobo_address = host + '/kobo/' + re.findall(".*/kobo/(.*)", link.text)[0]
+            self.check_element_on_page((By.ID, "kobo_close")).click()
+            time.sleep(1)
+
+            payload = {
+                "AffiliateName": "Kobo",
+                "AppVersion": "4.19.14123",
+                "ClientKey": "MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMzc1",
+                "DeviceId": "lnez00rs6cox274bx8c97kyr67ga3tnn0c1745tbjd9rmsmcywxmmcrw2zcayu6d",
+                "PlatformId": "00000000-0000-0000-0000-000000000375",
+                "UserKey": "12345678-9012-abcd-efgh-a7b6c0d8e7f2"
+            }
+            session = requests.session()
+            r = session.post(user_kobo_address + '/v1/auth/device', json=payload, timeout=10)
+            self.assertEqual(r.status_code, 200)
+            header = {
+                'Authorization': 'Bearer ' + r.json()['AccessToken'],
+                'Content-Type': 'application/json'
+            }
+            r = session.get(user_kobo_address + '/v1/initialization', headers=header, timeout=10)
+            self.assertEqual(r.status_code, 200)
+
+            params = {'Filter': 'All', 'DownloadUrlFilter': 'Generic,Android', 'PrioritizeRecentReads': 'true'}
+            token = None
+            page_lengths = []
+            while True:
+                r = session.get(user_kobo_address + '/v1/library/sync',
+                                params=params,
+                                headers=token,
+                                timeout=10)
+                self.assertEqual(r.status_code, 200)
+                page_lengths.append(len(r.json()))
+                self.assertLessEqual(len(r.json()), test_limit)
+                if 'x-kobo-sync' not in r.headers:
+                    break
+                token = {'x-kobo-synctoken': r.headers['x-kobo-synctoken']}
+
+            self.assertGreater(len(page_lengths), 1)
+            self.assertEqual(test_limit, page_lengths[0])
+            session.close()
+        finally:
+            self.fill_basic_config({'config_kobo_sync_limit': 100})
+            self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+            if user_created:
+                self.edit_user(username, {'delete': 1})

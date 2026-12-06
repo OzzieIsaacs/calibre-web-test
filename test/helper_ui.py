@@ -379,6 +379,7 @@ class ui_class():
                                            'config_register_email', 'config_upload_formats',
                                            'config_remote_login', 'config_use_goodreads', 'config_goodreads_api_key',
                                            'config_goodreads_api_secret_e', 'config_kobo_sync', 'config_kobo_proxy',
+                                           'config_kobo_sync_limit',
                                            'config_login_type', 'config_ldap_provider_url', 'config_ldap_port',
                                            'config_ldap_encryption', 'config_ldap_cacert_path',
                                            'config_ldap_cert_path', 'config_ldap_key_path',

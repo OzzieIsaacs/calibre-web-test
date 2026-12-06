@@ -64,46 +64,66 @@ The language translations are taken from Calibre's iso639 folder (https://github
 
 # Build package files and executables
 
-Edit the file config.py in the build folder and change the path names to the correct ones for you installation
+Edit the file `config.py` in the `build_release` folder and change the path names to the correct ones for your installation.
 
 For building the exe installer on Windows, use Inno Setup, which can be downloaded from here https://jrsoftware.org/isinfo.php
 
-Execute the build script make_release.py in the build folder, there will be a dist sub folder in calibre-web folder containing the sourcefile and the wheel file for publishing it on pypi
+Execute the build script `make_release.py` in the `build_release` folder, there will be a `dist` sub folder in calibre-web folder containing the source file and the wheel file for publishing it on pypi.
 Furthermore there will be a new folder executable containing the executable files for the current platform. Uploading to pypi is done with the command "twine upload dist/*" afterwards, run from the calibre-web folder. 
-On Windows you need to have the precompilied binaries for python Levenshtein and python-ldap on your hard drive and point to them in the config file
-On Windows you can start the installer packaging afterwards  using innosetup, by using the installer_script_windows.iss script file
+On Windows you need to have the precompiled binary for `python-ldap` on your hard drive and point to it in the config file (`LDAP_WHL`).
+On Windows you can start the installer packaging afterwards using Inno Setup with the `installer_script_windows.iss` script file in `build_release`.
 
 # Update JS libs
 ## Making new versions of pdf Reader work
 
-- In our viewer some buttons disappear (download/print button) depending on the settings. This has also to be handled in viewer.js file by putting an "if button is present" query around it. The exact position differs form version to version.
+Current state (Dec 2026): calibre-web uses **pdf.js 6.x** and the update must include the full viewer template update, not only js/css bundles.
+
+Recommended workflow for next updates:
+
+1. Download the release zip from https://github.com/mozilla/pdf.js/releases and use the `*-dist.zip` package.
+2. Replace these files in calibre-web:
+   - `build/pdf.mjs` -> `cps/static/js/libs/pdf.js`
+   - `build/pdf.worker.mjs` -> `cps/static/js/libs/pdf.worker.js`
+   - `build/pdf.renderer.mjs` -> `cps/static/js/libs/pdf.renderer.js`
+   - `build/pdf.sandbox.mjs` -> `cps/static/js/libs/pdf.sandbox.js`
+   - `web/viewer.mjs` -> `cps/static/js/libs/viewer.js`
+   - `web/viewer.css` -> `cps/static/css/libs/viewer.css`
+3. Replace these directories completely:
+   - `web/images` -> `cps/static/css/libs/images`
+   - `web/locale` -> `cps/static/locale`
+   - `web/cmaps` -> `cps/static/cmaps`
+   - `web/standard_fonts` -> `cps/static/standard_fonts`
+   - `web/wasm` -> `cps/static/wasm`
+   - `web/iccs` -> `cps/static/iccs`
+4. Replace `cps/themes/standard/templates/readpdf.html` with the new upstream `web/viewer.html` structure first, then re-apply calibre-web specific changes:
+   - Jinja title/favicon/google-site-verification blocks
+   - `url_for('static', ...)` paths for css/js/locale
+   - `PDFViewerApplicationOptions` overrides (including `defaultUrl`, `workerSrc`, `rendererSrc`, `sandboxBundleSrc`, `cMapUrl`, `standardFontDataUrl`, `wasmUrl`, `iccUrl`, `imageResourcesPath`)
+   - optional local preloading script
+
+Important local patches we keep in `viewer.js`:
+
+- Guard optional buttons (some are hidden/removed in calibre-web):
 ```
-if ( element !== null ) {       // Newline in line 14417 and 14428 of viewer.js
-    element.addEventListener("click", evt => {
+if (element !== null) {
+  element.addEventListener("click", evt => {
 ```
-- furthermore it's needed to disable the file upload button. This is done in pdfviewer.html by deleting the corresponding "fileInput" entries. Furthermore, search for all reference in viewer.js like:
-```
-    <button id="secondaryOpenFile" class="secondaryToolbarButton" title="Open File" tabindex="51" data-l10n-id="pdfjs-open-file-button">
-      <span data-l10n-id="pdfjs-open-file-button-label">Open</span>
-    </button>
-    
-    <button id="secondaryPrint" class="secondaryToolbarButton visibleMediumView" title="Print" tabindex="52" data-l10n-id="pdfjs-print-button">
-      <span data-l10n-id="pdfjs-print-button-label">Print</span>
-    </button>[main.py](..%2F..%2FDusty%2Fscript%2Fmain.py)
-    
-    <button id="secondaryDownload" class="secondaryToolbarButton visibleMediumView" title="Save" tabindex="53" data-l10n-id="pdfjs-save-button">
-      <span data-l10n-id="pdfjs-save-button-label">Save</span>
-    </button>
-```            
-```
-  const fileInput = appConfig.openFileInput;
-  fileInput.value = null;
-```
-and 
-```
-eventBus._on("fileinputchange", webViewerFileInputChange);
-eventBus._on("openfile", webViewerOpenFile);
-```
+  (both toolbar `#bindListeners(...)` implementations)
+  - current positions (v6.5.438 import): around `viewer.js` lines **16662** and **18349**
+
+- Disable local file upload/open from browser:
+  - disable/comment creation and wiring of `fileInput`
+  - disable/comment file-open event bindings (`fileinputchange`, `openfile`)
+  - current positions (v6.5.438 import): around `viewer.js` lines **19386**, **20381-20382**
+
+- Printing improvement for progressive loading:
+  - before `window.print()`, load missing page objects so print can start without the "PDF not fully loaded" warning in normal use.
+  - current positions (v6.5.438 import): around `viewer.js` lines **20299** (`_ensureAllPagesLoadedForPrint`) and **20315** (`triggerPrinting`)
+
+- Template option overrides in `readpdf.html`:
+  - current positions (v6.5.438 import): around `readpdf.html` lines **53-62** (`cMapUrl`, `standardFontDataUrl`, `wasmUrl`, `iccUrl`, `imageResourcesPath`, `sandboxBundleSrc`, `rendererSrc`, `workerSrc`, `defaultUrl`)
+
+If `toggleButton is null` or many `Missing translations` messages appear after an update, the template IDs/l10n keys are out of sync with the new `viewer.js` and `viewer.ftl`. In that case re-sync `readpdf.html` with the same pdf.js release again.
 
 ## Bootstrap-Table
 
