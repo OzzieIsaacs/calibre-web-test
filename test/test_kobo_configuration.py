@@ -41,3 +41,14 @@ class TestKoboConfiguration(ParallelTestCase):
         self.assertTrue(self.check_element_on_page((By.ID, "config_uploading")).is_selected())
         self.assertNotEqual('/no-such-kepubify-dir',
                             self.check_element_on_page((By.ID, "config_kepubifypath")).get_attribute('value'))
+
+    def test_kobo_sync_limit_has_maximum_of_1000(self):
+        self.fill_basic_config({'config_kobo_sync': 1, 'config_kobo_sync_limit': 1000})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+
+        self.assertTrue(self.goto_page('basic_config'))
+        sync_limit_input = self.check_element_on_page((By.ID, "config_kobo_sync_limit"))
+        self.assertEqual('1000', sync_limit_input.get_attribute('max'))
+        self.assertEqual('1000', sync_limit_input.get_attribute('value'))
+        self.fill_basic_config({'config_kobo_sync': 0})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
