@@ -201,6 +201,56 @@ class TestReverseProxy(ParallelTestCase):
         })
         self._assert_login_page(resp)
 
+    # Regression: reverse-proxy header login must keep trusting the direct proxy source
+    # even when REMOTE_ADDR is rewritten from X-Forwarded-For for rate limiting.
+    def test_proxy_auth_09_forwarded_client_ip_does_not_break_proxy_header_login(self):
+        self._configure_reverse_proxy_login()
+        self.proxy.set_upstream_headers({"X-Forwarded-For": "203.0.113.77"})
+        self.proxy.set_auth_header(self.proxy_login_header, "admin")
+        resp = self._proxy_get("/me")
+        self._assert_admin_authenticated(resp)
+
+    # Regression: behind a trusted reverse proxy, rate limiting on /register must be
+    # bucketed by forwarded client IP, not collapsed to one proxy IP.
+    def test_proxy_ratelimit_10_register_bucketed_by_forwarded_ip(self):
+        self.edit_user('admin', {'email': 'proxy-admin@example.org', 'kindle_mail': 'proxy-admin@example.org'})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
+        self.setup_server(False, {
+            'mail_server': '127.0.0.1',
+            'mail_port': '2525',
+            'mail_use_ssl': 'None',
+            'mail_login': 'proxy@host.com',
+            'mail_password_e': '10234',
+            'mail_from': 'proxy@host.com',
+        })
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
+        self._configure_reverse_proxy_login(trusted_proxy_ips=self.trusted_proxy_ip)
+        self.fill_basic_config({
+            'config_public_reg': 1,
+            'config_ratelimiter': 1,
+        })
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
+        self._wait_http_ready()
+        self.logout()
+
+        self.proxy.set_upstream_headers({"X-Forwarded-For": "198.51.100.10"})
+        for i in range(1, 4):
+            self.assertEqual('flash_success',
+                             self.register('proxybucket-a{}'.format(i), 'proxybucket-a{}@example.org'.format(i)))
+        self.assertEqual('flash_danger', self.register('proxybucket-a4', 'proxybucket-a4@example.org'))
+
+        self.proxy.set_upstream_headers({"X-Forwarded-For": "198.51.100.11"})
+        self.assertEqual('flash_success', self.register('proxybucket-b1', 'proxybucket-b1@example.org'))
+
+        self.proxy.set_upstream_headers({})
+        self.login('admin', 'admin123')
+        self.fill_basic_config({
+            'config_public_reg': 0,
+            'config_allow_reverse_proxy_header_login': 0,
+            'config_reverse_proxy_use_shared_secret': 0,
+        })
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
+
     # Verifies standard logout and login error/success flow through the reverse proxy.
     def test_logout(self):
         self.logout()

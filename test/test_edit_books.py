@@ -5,6 +5,7 @@ from unittest import skip
 from base_test import ParallelTestCase
 import os
 import re
+import sqlite3
 import time
 import requests
 from diffimg import diff
@@ -13,9 +14,11 @@ from io import BytesIO
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 from selenium.common.exceptions import UnexpectedAlertPresentException
 from config_test import base_path, BOOT_TIME
-from helper_func import startup, createcbz
+from helper_func import startup, createcbz, change_epub_meta
 
 
 class TestEditBooks(ParallelTestCase):
@@ -556,6 +559,51 @@ class TestEditBooks(ParallelTestCase):
         self.edit_book(custom_content={u'Custom 人物 Enum': ''})
         vals = self.get_book_details(5)
         self.assertEqual(0, len(vals['cust_columns']))
+
+    def test_delete_book_preserves_shared_custom_values(self):
+        enum_name = 'Custom 人物 Enum'
+        enum_value = 'Alfa'
+        existing_book = 5
+
+        self.assertTrue(self.goto_page('basic_config'))
+        upload_enabled = self.check_element_on_page((By.ID, 'config_uploading')).is_selected()
+        self.addCleanup(self.fill_basic_config, {'config_uploading': int(upload_enabled)})
+        self.fill_basic_config({'config_uploading': 1})
+        self.assertTrue(self.check_element_on_page((By.ID, 'flash_success'), timeout=BOOT_TIME))
+        self.assertTrue(self.navigate_to_user('admin'))
+        upload_role = self.check_element_on_page((By.ID, 'upload_role')).is_selected()
+        self.addCleanup(self.edit_user, 'admin', {'upload_role': int(upload_role)})
+        self.edit_user('admin', {'upload_role': 1})
+
+        self.assertEqual(0, len(self.adv_search({'custom_column_9': enum_value})))
+        details = self.get_book_details(existing_book)
+        self.assertNotIn(enum_name, [column['Text'] for column in details['cust_columns']])
+        self.addCleanup(self.edit_book, existing_book, custom_content={enum_name: ''})
+
+        self.goto_page('nav_new')
+        self.check_element_on_page((By.ID, 'btn-upload')).send_keys(
+            os.path.join(base_path, 'files', 'book.pdf'))
+        WebDriverWait(self.driver, BOOT_TIME).until(EC.url_matches(r'/admin/book/\d+$'))
+        new_book = int(self.driver.current_url.rsplit('/', 1)[1])
+        self.assertNotEqual(existing_book, new_book)
+        deleted = False
+        try:
+            self.edit_book(custom_content={enum_name: enum_value})
+            self.edit_book(existing_book, custom_content={enum_name: enum_value})
+            self.assertEqual(2, len(self.adv_search({'custom_column_9': enum_value})))
+
+            self.delete_book(new_book)
+            deleted = True
+            self.assertEqual(1, len(self.adv_search({'custom_column_9': enum_value})))
+            details = self.get_book_details(existing_book)
+            values = {column['Text']: column['value'] for column in details['cust_columns']}
+            self.assertEqual(enum_value, values[enum_name])
+        finally:
+            if not deleted:
+                self.delete_book(new_book)
+
+        self.edit_book(existing_book, custom_content={enum_name: ''})
+        self.assertEqual(0, len(self.adv_search({'custom_column_9': enum_value})))
 
     # change text, add text, delete text
     def test_edit_custom_text(self):
@@ -1259,3 +1307,214 @@ class TestEditBooks(ParallelTestCase):
         details = self.get_book_details()
         self.assertEqual("book11", details['title'])
         self.assertEqual(["Norbert Halagal"], details['author'])
+
+    def test_z_upload_format_regression_3445(self):
+        self.fill_basic_config({'config_uploading': 1})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
+        base_url = 'http://127.0.0.1:{}'.format(self.worker_port)
+        db_path = os.path.join(self.temp_dir, "metadata.db")
+
+        def db_connection():
+            con = sqlite3.connect(db_path)
+            con.create_function("title_sort", 1, lambda title: title.strip() if isinstance(title, str) else title)
+            return con
+
+        def db_fetchall(query, args=()):
+            with db_connection() as con:
+                cur = con.cursor()
+                cur.execute(query, args)
+                return cur.fetchall()
+
+        def db_execute(query, args=()):
+            with db_connection() as con:
+                cur = con.cursor()
+                cur.execute(query, args)
+                con.commit()
+
+        def get_book_path(book_id):
+            return db_fetchall("SELECT path FROM books WHERE id = ?", (book_id,))[0][0]
+
+        def get_book_folder(book_id):
+            return os.path.join(self.temp_dir, get_book_path(book_id))
+
+        def list_book_files(book_id):
+            return sorted(os.listdir(get_book_folder(book_id)))
+
+        def get_book_formats(book_id):
+            rows = db_fetchall("SELECT format, name, uncompressed_size FROM data WHERE book = ? ORDER BY id", (book_id,))
+            return {row[0].upper(): {'name': row[1], 'size': row[2]} for row in rows}
+
+        def get_last_modified(book_id):
+            return db_fetchall("SELECT last_modified FROM books WHERE id = ?", (book_id,))[0][0]
+
+        def remove_format(book_id, fmt):
+            fmt = fmt.upper()
+            rows = db_fetchall("SELECT id, name FROM data WHERE book = ? AND UPPER(format) = ?", (book_id, fmt))
+            for row in rows:
+                file_path = os.path.join(get_book_folder(book_id), "{}.{}".format(row[1], fmt.lower()))
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+                db_execute("DELETE FROM data WHERE id = ?", (row[0],))
+
+        def set_book_state(book_id, comment, identifiers, has_cover):
+            db_execute("UPDATE books SET has_cover = ? WHERE id = ?", (1 if has_cover else 0, book_id))
+            db_execute("DELETE FROM comments WHERE book = ?", (book_id,))
+            if comment:
+                db_execute("INSERT INTO comments (book, text) VALUES (?, ?)", (book_id, comment))
+            db_execute("DELETE FROM identifiers WHERE book = ?", (book_id,))
+            for identifier_type, identifier_value in identifiers:
+                db_execute("INSERT INTO identifiers (book, type, val) VALUES (?, ?, ?)",
+                           (book_id, identifier_type, identifier_value))
+            cover_path = os.path.join(get_book_folder(book_id), "cover.jpg")
+            if has_cover:
+                if not os.path.exists(cover_path):
+                    copyfile(os.path.join(base_path, 'files', 'cover.jpg'), cover_path)
+            elif os.path.exists(cover_path):
+                os.remove(cover_path)
+
+        def identifier_snapshot(details):
+            result = []
+            for element in details.get('identifier', []):
+                key = list(element.keys())[0]
+                result.append((key, element[key]))
+            return sorted(result)
+
+        def upload_format_http(session, book_id, file_paths):
+            book_page = session.get('{}/admin/book/{}'.format(base_url, book_id))
+            self.assertEqual(200, book_page.status_code)
+            token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', book_page.text)
+            self.assertIsNotNone(token)
+            handles = [open(path, 'rb') for path in file_paths]
+            files = [('btn-upload-format', (os.path.basename(path), handle)) for path, handle in zip(file_paths, handles)]
+            try:
+                response = session.post('{}/upload'.format(base_url),
+                                        data={'book_id': str(book_id), 'csrf_token': token.group(1)},
+                                        files=files)
+            finally:
+                for handle in handles:
+                    handle.close()
+            self.assertEqual(200, response.status_code)
+            try:
+                location = response.json().get("location")
+            except ValueError:
+                location = None
+            if location:
+                location_url = location if location.startswith("http") else "{}{}".format(base_url, location)
+                page = session.get(location_url)
+                self.assertEqual(200, page.status_code)
+                return page.text
+            return response.text
+
+        upload_epub_with_description = os.path.join(base_path, 'files', 'regression_upload_with_description.epub')
+        upload_epub_without_description = os.path.join(base_path, 'files', 'regression_upload_without_description.epub')
+        upload_epub_small = os.path.join(base_path, 'files', 'regression_upload_small.epub')
+        upload_epub_large = os.path.join(base_path, 'files', 'regression_upload_large.epub')
+        upload_kepub = os.path.join(base_path, 'files', 'regression_upload.kepub')
+        upload_txt = os.path.join(base_path, 'files', 'regression_upload.txt')
+
+        try:
+            change_epub_meta(upload_epub_with_description, meta={'title': "Format Regression 1",
+                                                                 'creator': "Regression Tester",
+                                                                 'description': "Description from uploaded file"})
+            change_epub_meta(upload_epub_without_description, meta={'title': "Format Regression 2",
+                                                                    'creator': "Regression Tester",
+                                                                    'description': ""})
+            change_epub_meta(upload_epub_small, meta={'title': "Format Regression 3",
+                                                      'creator': "Regression Tester",
+                                                      'description': "small"})
+            change_epub_meta(upload_epub_large, meta={'title': "Format Regression 4",
+                                                      'creator': "Regression Tester",
+                                                      'description': "large " * 400})
+            copyfile(upload_epub_with_description, upload_kepub)
+            with open(upload_txt, "w", encoding="utf-8") as txt_file:
+                txt_file.write("Plain text format upload regression test.")
+
+            for book_id in (1, 7, 11, 12, 13):
+                remove_format(book_id, "EPUB")
+            remove_format(7, "KEPUB")
+
+            set_book_state(12, "Original description", [('isbn', '9780101010101'), ('doi', '10.1000/original')], False)
+            set_book_state(1, "", [], False)
+            set_book_state(7, "", [], False)
+            set_book_state(9, "Keep this description", [('isbn', '9780101010101'), ('doi', '10.1000/keep')], True)
+            set_book_state(11, "", [], True)
+            set_book_state(13, "", [], True)
+
+            session = requests.session()
+            login_page = session.get('{}/login'.format(base_url))
+            token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', login_page.text)
+            payload = {'username': 'admin', 'password': 'admin123', 'submit': "", 'next': "/", "remember_me": "on",
+                       "csrf_token": token.group(1)}
+            session.post('{}/login'.format(base_url), data=payload)
+
+            before_formats_12 = get_book_formats(12)
+            self.assertIn("PDF", before_formats_12)
+            upload_format_http(session, 12, [upload_epub_with_description])
+            details = self.get_book_details(12)
+            self.assertEqual("Original description", details['comment'])
+            self.assertIn("ISBN", str(details['identifier']))
+            self.assertIn("DOI", str(details['identifier']))
+            self.assertNotIn("/static/generic_cover.jpg", details['cover'])
+            after_formats_12 = get_book_formats(12)
+            self.assertEqual(before_formats_12["PDF"]['name'], after_formats_12["EPUB"]['name'])
+            self.assertTrue(os.path.exists(os.path.join(get_book_folder(12), "{}.epub".format(after_formats_12["EPUB"]['name']))))
+            self.assertFalse(any(file_name.endswith(".epub.jpg") for file_name in list_book_files(12)))
+
+            upload_format_http(session, 1, [upload_epub_without_description])
+            details = self.get_book_details(1)
+            self.assertEqual("", details['comment'])
+            self.assertNotIn("/static/generic_cover.jpg", details['cover'])
+            self.assertFalse(any(file_name.endswith(".epub.jpg") for file_name in list_book_files(1)))
+
+            identifiers_before_txt = identifier_snapshot(self.get_book_details(12))
+            upload_format_http(session, 12, [upload_txt])
+            details_after_txt = self.get_book_details(12)
+            self.assertEqual("Original description", details_after_txt['comment'])
+            self.assertEqual(identifiers_before_txt, identifier_snapshot(details_after_txt))
+
+            formats_before_duplicate = get_book_formats(9)
+            files_before_duplicate = list_book_files(9)
+            last_modified_before_duplicate = get_last_modified(9)
+            response_text = upload_format_http(session, 9, [upload_epub_with_description])
+            self.assertIn("already exists for this book", response_text)
+            self.assertEqual(formats_before_duplicate, get_book_formats(9))
+            self.assertEqual(files_before_duplicate, list_book_files(9))
+            self.assertEqual(last_modified_before_duplicate, get_last_modified(9))
+            details = self.get_book_details(9)
+            self.assertEqual("Keep this description", details['comment'])
+            self.assertIn("ISBN", str(details['identifier']))
+            self.assertIn("DOI", str(details['identifier']))
+
+            upload_format_http(session, 11, [upload_epub_small])
+            first_epub = get_book_formats(11)["EPUB"]
+            first_epub_file = os.path.join(get_book_folder(11), "{}.epub".format(first_epub['name']))
+            with open(first_epub_file, "rb") as epub_file:
+                first_epub_bytes = epub_file.read()
+            last_modified_after_first_epub = get_last_modified(11)
+            response_text = upload_format_http(session, 11, [upload_epub_large])
+            self.assertIn("already exists for this book", response_text)
+            self.assertEqual(last_modified_after_first_epub, get_last_modified(11))
+            self.assertEqual(first_epub['size'], get_book_formats(11)["EPUB"]['size'])
+            with open(first_epub_file, "rb") as epub_file:
+                self.assertEqual(first_epub_bytes, epub_file.read())
+
+            response_text = upload_format_http(session, 13, [upload_epub_small, upload_epub_large])
+            self.assertIn("already exists for this book", response_text)
+            formats_13 = get_book_formats(13)
+            self.assertIn("EPUB", formats_13)
+            self.assertEqual(1, len([fmt for fmt in formats_13 if fmt == "EPUB"]))
+            self.assertFalse(any(file_name.endswith(".epub.jpg") for file_name in list_book_files(13)))
+
+            upload_format_http(session, 7, [upload_epub_with_description, upload_kepub])
+            self.assertIn("EPUB", get_book_formats(7))
+            details = self.get_book_details(7)
+            self.assertNotIn("/static/generic_cover.jpg", details['cover'])
+            self.assertFalse(any(file_name.endswith(".epub.jpg") or file_name.endswith(".kepub.jpg")
+                                 for file_name in list_book_files(7)))
+        finally:
+            if 'session' in locals():
+                session.close()
+            for file_name in [upload_epub_with_description, upload_epub_without_description, upload_epub_small,
+                              upload_epub_large, upload_kepub, upload_txt]:
+                if os.path.exists(file_name):
+                    os.remove(file_name)

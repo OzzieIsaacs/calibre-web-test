@@ -833,15 +833,11 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         books = self.get_books_displayed()
         self.assertTrue(books[1][6]['read'])
         self.assertFalse(books[1][5]['read'])
-        # check read mark visible in discovery view
+        # check read books are omitted from discovery view
         self.goto_page("nav_rand")
         books = self.get_books_displayed()
-        found = 0
-        for book in books[1]:
-            if book['read'] == True:
-                found = 1
-                break
-        self.assertEqual(1, found)
+        self.assertEqual(10, len(books[1]))
+        self.assertFalse(any(book['read'] for book in books[1]))
         # check read mark visible in search view
         search = self.search("Djüngel")
         self.assertTrue(search[0]['read'])
@@ -931,15 +927,11 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         books = self.get_books_displayed()
         self.assertTrue(books[1][6]['read'])
         self.assertFalse(books[1][5]['read'])
-        # check read mark visible in discovery view
+        # check read books are omitted from discovery view
         self.goto_page("nav_rand")
         books = self.get_books_displayed()
-        found = 0
-        for book in books[1]:
-            if book['read'] == True:
-                found = 1
-                break
-        self.assertEqual(1, found)
+        self.assertEqual(10, len(books[1]))
+        self.assertFalse(any(book['read'] for book in books[1]))
         # check read mark visible in search view
         search = self.search("Djüngel")
         self.assertTrue(search[0]['read'])

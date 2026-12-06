@@ -324,6 +324,84 @@ class TestEditBooksList(ParallelTestCase):
             self.assertTrue('td', bl['table'][0][el]['element'].tag_name)
         self.edit_user('admin', {'edit_role': 1, 'delete_role': 1})
 
+    def test_restricted_user_cannot_access_hidden_books_via_list_ajax(self):
+        self.goto_page("nav_cat")
+        categories = self.get_list_books_displayed()
+        hidden_category = next((entry for entry in categories if entry['title'] == "Gênot"), None)
+        self.assertIsNotNone(hidden_category)
+        hidden_category['ele'].click()
+        hidden_book = self.get_books_displayed()[1][0]
+        hidden_book_id = int(hidden_book['id'])
+        hidden_title = hidden_book['title']
+
+        self.goto_page("nav_new")
+        visible_book_id = None
+        visible_title = None
+        for book in self.get_books_displayed()[1]:
+            book_id = int(book['id'])
+            if book_id == hidden_book_id:
+                continue
+            details = self.get_book_details(book_id)
+            if "Gênot" not in details.get('tag', []):
+                visible_book_id = book_id
+                visible_title = details['title']
+                break
+        self.assertIsNotNone(visible_book_id)
+
+        username = "restricted_editor"
+        password = "123AbC*!"
+        self.create_user(username, {'password': password, 'email': 'restricted_editor@b.com', 'edit_role': 1})
+
+        ul = self.get_user_table(1)
+        ul['search'].clear()
+        ul['search'].send_keys(username)
+        ul['search'].send_keys(Keys.RETURN)
+        ul = self.get_user_table(-1)
+        self.assertEqual(username, ul['table'][0]['Username']['text'])
+        self.edit_table_element(ul['table'][0]['Denied Tags']['element'], "Gênot")
+        ul = self.get_user_table(-1)
+        self.assertEqual("Gênot", ul['table'][0]['Denied Tags']['text'])
+
+        r = requests.session()
+        login_page = r.get('http://127.0.0.1:{}/login'.format(self.worker_port))
+        token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', login_page.text)
+        payload = {'username': username, 'password': password, 'submit': "", 'next': "/", "remember_me": "on",
+                   "csrf_token": token.group(1)}
+        login_response = r.post('http://127.0.0.1:{}/login'.format(self.worker_port), data=payload, timeout=5)
+        self.assertEqual(200, login_response.status_code)
+
+        table = r.get('http://127.0.0.1:{}/table?data=list&sort_param=stored'.format(self.worker_port))
+        token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', table.text)
+        headers = {"X-CSRFToken": token.group(1)}
+
+        hidden_page = r.get('http://127.0.0.1:{}/book/{}'.format(self.worker_port, hidden_book_id), allow_redirects=False)
+        self.assertEqual(302, hidden_page.status_code)
+
+        display_response = r.post('http://127.0.0.1:{}/ajax/displayselectedbooks'.format(self.worker_port),
+                                  json={"selections": [hidden_book_id]}, headers=headers, timeout=5)
+        self.assertEqual(200, display_response.status_code)
+        self.assertEqual([], display_response.json()['books'])
+
+        simulate_response = r.post('http://127.0.0.1:{}/ajax/simulatemerge'.format(self.worker_port),
+                                   json={"Merge_books": [visible_book_id, hidden_book_id]},
+                                   headers=headers, timeout=5)
+        self.assertEqual(200, simulate_response.status_code)
+        self.assertEqual(visible_title, simulate_response.json()['to'])
+        self.assertEqual([], simulate_response.json()['from'])
+
+        new_title = "MUST_NOT_BE_APPLIED"
+        edit_response = r.post('http://127.0.0.1:{}/ajax/editbooks/title'.format(self.worker_port),
+                               json={"name": "title", "value": new_title, "pk": [hidden_book_id],
+                                     "checkA": "true", "checkT": "true"},
+                               headers=headers, timeout=5)
+        self.assertEqual(200, edit_response.status_code)
+        self.assertFalse(edit_response.json()['success'])
+        self.assertIn("Selected book is unavailable", edit_response.json()['msg'])
+        r.close()
+
+        details_after = self.get_book_details(hidden_book_id)
+        self.assertEqual(hidden_title, details_after['title'])
+
     def test_bookslist_edit_cust_int(self):
         bl = self.get_books_list(1)
         self.assertEqual("+", bl['table'][4]['Custom Integer 人物']['text'])

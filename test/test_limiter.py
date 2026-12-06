@@ -1,7 +1,4 @@
 # -*- coding: utf-8 -*-
-from twisted.mail import relay
-from virtualenv.seed.wheels import acquire
-
 from base_test import ParallelTestCase, acquire_resource, release_resource
 from unittest import skip
 import time
@@ -10,6 +7,7 @@ import re
 
 from selenium.webdriver.common.by import By
 from helper_func import add_hidden_dependency, wait_for_reboot, startup
+from config_test import BOOT_TIME
 import requests
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
@@ -37,7 +35,7 @@ class TestSecurity(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         release_resource("port", cls.port)
         super().tearDownClass()
 
@@ -49,10 +47,10 @@ class TestSecurity(ParallelTestCase):
         # after x tries get 429 ?
         r = requests.get('http://127.0.0.1:{}/opds'.format(self.worker_port), auth=('admin', '122'))
         self.assertEqual(429, r.status_code)
-        # try to login with right credentials -> not working
+        # try to log in with right credentials -> not working
         r = requests.get('http://127.0.0.1:{}/opds'.format(self.worker_port), auth=('admin', 'admin123'))
         self.assertEqual(429, r.status_code)
-        # wait one minute try to login with wrong credentials
+        # wait one minute try to log in with wrong credentials
         time.sleep(61)
         r = requests.get('http://127.0.0.1:{}/opds'.format(self.worker_port), auth=('admin', '122'))
         self.assertEqual(401, r.status_code)
@@ -62,20 +60,20 @@ class TestSecurity(ParallelTestCase):
         # switch of limit, logout
         self.fill_basic_config({"config_ratelimiter":0})
         wait_for_reboot(f"http://127.0.0.1:{self.worker_port}")
-        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
         self.logout()
-        # try to login with wrong credentials several times, every time 401,
+        # try to log in with wrong credentials several times, every time 401,
         for i in range (1, 5):
             r = requests.get('http://127.0.0.1:{}/opds'.format(self.worker_port), auth=('admin', '122'))
             self.assertEqual(401, r.status_code)
-        # try to login with right credentials working instantaneously
+        # try to log in with right credentials working instantaneously
         r = requests.get('http://127.0.0.1:{}/opds'.format(self.worker_port), auth=('admin', 'admin123'))
         self.assertEqual(200, r.status_code)
         # switch on limit, logout
         self.login('admin', 'admin123')
         self.fill_basic_config({"config_ratelimiter": 1})
         wait_for_reboot(f"http://127.0.0.1:{self.worker_port}")
-        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
 
     def test_redis_backend(self):
         self.restart_calibre_web()
@@ -111,15 +109,15 @@ class TestSecurity(ParallelTestCase):
         error = self.check_element_on_page((By.ID, "flash_danger"))
         self.assertTrue(error)
         self.assertTrue("wait" in error.text)
-        # try to login with right credentials -> not working
+        # try to log in with right credentials -> not working
         self.login("admin", "admin123")
         error = self.check_element_on_page((By.ID, "flash_danger"))
         self.assertTrue(error)
         self.assertTrue("wait" in error.text)
-        # try to log in as differnt user, should work
+        # try to log in as different user, should work
         self.assertTrue(self.login("second_user", '123AbC*!'))
         self.logout()
-        # wait one minute try to login with wrong credentials -> 401 wrong login name
+        # wait one minute try to log in with wrong credentials -> 401 wrong login name
         time.sleep(61)
         # login with right credentials
         self.login("admin", "admin123")
@@ -129,13 +127,13 @@ class TestSecurity(ParallelTestCase):
         wait_for_reboot(f"http://127.0.0.1:{self.worker_port}")
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
         self.logout()
-        # try to login with wrong credentials several times, every time wrong login name
+        # try to log in with wrong credentials several times, every time wrong login name
         for i in range(1, 4):
             self.login("admin", "123")
             error = self.check_element_on_page((By.ID, "flash_danger"))
             self.assertTrue(error)
             self.assertTrue("Username" in error.text)
-        # try to login with right credentials working instantaneously
+        # try to log in with right credentials working instantaneously
         self.login("admin", "admin123")
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
         self.edit_user('second_user', {'delete': 1})
