@@ -55,7 +55,7 @@ class TestSSL(ParallelTestCase):
 
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         cls.email_server.stop()
         release_resource("port", cls.port)
         super().tearDownClass()

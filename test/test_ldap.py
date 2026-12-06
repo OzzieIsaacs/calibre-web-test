@@ -42,7 +42,7 @@ class TestLdapLogin(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         cls.server.stop_LdapServer()
         release_resource("port", cls.port)
         shutil.rmtree(os.path.join(cls.app_dir, 'files'), ignore_errors=True)

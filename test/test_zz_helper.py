@@ -33,7 +33,7 @@ class TestCalibreHelper(ParallelTestCase):
         from cps import helper, updater
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         super().tearDownClass(no=True)
 
     def test_check_high23(self):
@@ -140,7 +140,7 @@ class TestCalibreHelper(ParallelTestCase):
 
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         # Updater Thread is running in the background, preventing tests main routine from finishing
         # -> Finds updater and stops it
         global helper

@@ -15,6 +15,7 @@ from helper_func import startup, get_Host_IP, wait_for_reboot
 
 class TestKoboSync(ParallelTestCase):
 
+    data = None
     kobo_adress = None
     syncToken = None
     header = None

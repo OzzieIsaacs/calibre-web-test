@@ -44,7 +44,7 @@ class TestCli(ParallelTestCase):
             pass
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         super().tearDownClass(no=True)
         release_resource("port", cls.port)
         try:

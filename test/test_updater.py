@@ -45,7 +45,7 @@ class TestUpdater(ParallelTestCase):
             cls.assertTrue(False, "Target Directory present")
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         thumbnail_cache_path = os.path.join(cls.app_dir, 'cps', 'cache', 'thumbnails')
         shutil.rmtree(thumbnail_cache_path, ignore_errors=True)
         cls.proxy.stop_proxy()

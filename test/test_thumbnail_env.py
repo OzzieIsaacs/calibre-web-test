@@ -38,7 +38,7 @@ class TestThumbnailsEnv(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         shutil.rmtree(cls.temp_dir + '_2', ignore_errors=True)
         shutil.rmtree(cls.temp_dir + '_3', ignore_errors=True)
         thumbnail_cache_path = os.path.join(cls.app_dir, 'cps', 'cache', 'thumbnails')

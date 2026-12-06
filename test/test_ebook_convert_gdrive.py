@@ -72,7 +72,7 @@ class TestEbookConvertCalibreGDrive(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         cls.email_server.stop()
         release_resource("port", cls.port)
         thumbnail_cache_path = os.path.join(cls.app_dir, 'cps', 'cache', 'thumbnails')

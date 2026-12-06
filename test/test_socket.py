@@ -36,7 +36,7 @@ class TestSocket(ParallelTestCase):
             pass
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         # close the browser window
         os.chdir(base_path)
         kill_dead_cps(cls.worker_port)

@@ -214,7 +214,7 @@ class TestReader(ParallelTestCase):
             pic2 = output.getvalue()
         with BytesIO() as output:
             img3.save(output, format="PNG")
-            pic3 = output.getvalue()
+            output.getvalue()
         # ToDO: Check displayed content
         first_page = self.check_element_on_page((By.ID, "mainContent"))
         self.assertTrue(first_page)
@@ -240,7 +240,7 @@ class TestReader(ParallelTestCase):
         self.assertFalse(right.is_displayed())
         self.assertTrue(self.check_element_on_page((By.ID, "left")).is_displayed())
         setting = self.check_element_on_page((By.ID, "setting"))
-        window_size = self.driver.get_window_size()
+        self.driver.get_window_size()
         self.assertTrue(setting)
         setting.click()
         setting = self.check_element_on_page((By.ID, "fitWidth"))
@@ -254,7 +254,7 @@ class TestReader(ParallelTestCase):
             Scrollbar rechts in Hauptanzeige sichtbar
             umstellen hide scrollbar rechts in Hauptanzeige nicht sichtbar
         Scrollbar auf sichtbar einstellen'''
-        horizontal_scroll_status = self.driver.execute_script(
+        self.driver.execute_script(
             "return document.documentElement.scrollWidth>document.documentElement.clientWidth;")
 
     def test_single_file_comic(self):

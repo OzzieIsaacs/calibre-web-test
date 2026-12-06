@@ -50,7 +50,7 @@ class TestReverseProxy(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         cls.proxy.stop()
         cls.driver.get(f'http://{cls.host}:{cls.worker_port}')
         cls.stop_calibre_web()

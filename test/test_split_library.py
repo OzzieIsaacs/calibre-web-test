@@ -37,7 +37,7 @@ class TestSplitLibrary(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         release_resource("port", cls.port)
         super().tearDownClass()
 
