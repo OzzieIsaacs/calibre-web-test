@@ -242,10 +242,14 @@ class TestReverseProxy(ParallelTestCase):
         self.proxy.set_upstream_headers({"X-Forwarded-For": "198.51.100.11"})
         self.assertEqual('flash_success', self.register('proxybucket-b1', 'proxybucket-b1@example.org'))
 
+        self.proxy.set_upstream_headers({})
         self.login('admin', 'admin123')
-        self.fill_basic_config({'config_public_reg': 0})
+        self.fill_basic_config({
+            'config_public_reg': 0,
+            'config_allow_reverse_proxy_header_login': 0,
+            'config_reverse_proxy_use_shared_secret': 0,
+        })
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success"), timeout=BOOT_TIME))
-        self._wait_http_ready()
 
     # Verifies standard logout and login error/success flow through the reverse proxy.
     def test_logout(self):
