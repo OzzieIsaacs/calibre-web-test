@@ -143,6 +143,18 @@ class ui_class():
         submit.click()
         return bool(cls.check_element_on_page((By.ID, "flash_info")))
 
+    @classmethod
+    def reset_password_via_link(cls, reset_link, new_password):
+        cls.driver.get(reset_link)
+        WebDriverWait(cls.driver, 5).until(EC.presence_of_element_located((By.ID, "password")))
+        password = cls.driver.find_element(By.ID, "password")
+        confirm_password = cls.driver.find_element(By.ID, "confirm_password")
+        submit = cls.driver.find_element(By.CSS_SELECTOR, "button[type='submit']")
+        password.send_keys(new_password)
+        confirm_password.send_keys(new_password)
+        submit.click()
+        return bool(cls.check_element_on_page((By.ID, "flash_success")))
+
 
     @classmethod
     def list_shelfs(cls, search_name=None):
