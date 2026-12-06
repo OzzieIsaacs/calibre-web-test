@@ -12,7 +12,7 @@ class TestHelperUIParsing(unittest.TestCase):
         cls.worker_port = str(acquire_resource("port", owner=cls))
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         release_resource("port", cls.worker_port, owner=cls)
         super().tearDownClass()
 

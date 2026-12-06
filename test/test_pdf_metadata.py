@@ -33,7 +33,7 @@ class TestUploadPDF(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         try:
             os.remove(os.path.join(base_path, 'files', 'book1.pdf'))
         except FileNotFoundError:

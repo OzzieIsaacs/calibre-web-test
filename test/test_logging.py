@@ -40,7 +40,7 @@ class TestLogging(ParallelTestCase):
         WebDriverWait(cls.driver, 5).until(EC.presence_of_element_located((By.ID, "flash_success")))
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         shutil.rmtree(os.path.join(cls.app_dir, u'hü lo'), ignore_errors=True)
         shutil.rmtree(os.path.join(cls.app_dir, u'hö lo'), ignore_errors=True)
         super().tearDownClass()

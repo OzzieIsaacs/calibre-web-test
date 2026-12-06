@@ -41,7 +41,7 @@ class TestEditBooks(ParallelTestCase):
             raise
 
     # goto Book 1
-    # Change Title with unicode chars
+    # Change Title with Unicode chars
     # save title, go to show books page
     # check title
     # edit title with spaces on beginning
@@ -57,12 +57,12 @@ class TestEditBooks(ParallelTestCase):
     # check folder moves completely with all files
     # delete complete folder
     # change title of book
-    # error metadata should occour
+    # error metadata should occur
     # delete cover file
     # change title of book
-    # metadata error does not occour
+    # metadata error does not occur
     # Test Capital letters and lowercase characters
-    # booktitle with ,;|
+    # book title with ,;|
     def test_edit_title(self):
         self.fill_basic_config({"config_unicode_filename": 1})
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
@@ -136,7 +136,7 @@ class TestEditBooks(ParallelTestCase):
 
 
     # goto Book 2
-    # Change Author with unicode chars
+    # Change Author with Unicode chars
     # save book, go to show books page
     # check Author
     # edit Author with spaces on beginning (Single name)
@@ -239,7 +239,7 @@ class TestEditBooks(ParallelTestCase):
         self.fill_basic_config({"config_unicode_filename": 0})
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
 
-    # series with unicode spaces, ,|,
+    # series with Unicode spaces, ,|,
     def test_edit_series(self):
         self.get_book_details(9)
         self.check_element_on_page((By.ID, "edit_book")).click()

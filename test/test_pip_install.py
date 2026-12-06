@@ -57,7 +57,7 @@ class TestPipInstall(ParallelTestCase):
             pass
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         # close the browser window
         kill_dead_cps(cls.worker_port)
         try:

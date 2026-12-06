@@ -45,7 +45,7 @@ class TestCoverEditBooks(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         cls.proxy.stop_proxy()
         release_resource("port", cls.port)
         super().tearDownClass()

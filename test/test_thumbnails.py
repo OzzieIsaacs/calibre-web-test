@@ -78,7 +78,7 @@ class TestThumbnails(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         shutil.rmtree(cls.temp_dir + '_2', ignore_errors=True)
         super().tearDownClass()
 

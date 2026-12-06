@@ -31,7 +31,7 @@ class TestLogin(ParallelTestCase):
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls, **kwargs):
         try:
             os.unlink(os.path.join(cls.app_dir, 'cps', 'static', 'robots.txt'))
         except:
