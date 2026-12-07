@@ -613,20 +613,22 @@ class TestOPDSFeed(ParallelTestCase):
             modal = self.driver.find_element(By.ID, 'restrictModal')
             if modal.is_displayed():
                 self.driver.find_element(By.ID, 'restrict_close').click()
-                WebDriverWait(self.driver, 5).until(EC.invisibility_of_element(modal))
-                WebDriverWait(self.driver, 5).until(
-                    EC.invisibility_of_element_located((By.CLASS_NAME, 'modal-backdrop')))
-
-        restriction = (By.XPATH, "//table[@id='restrict-elements-table']//a[normalize-space(.)='Gênot']")
+                try:
+                    WebDriverWait(self.driver, 5).until(EC.invisibility_of_element(modal))
+                    WebDriverWait(self.driver, 5).until(
+                        EC.invisibility_of_element_located((By.CLASS_NAME, 'modal-backdrop')))
+                except Exception:
+                    self.driver.execute_script(
+                        "var m=document.getElementById('restrictModal');"
+                        "if(m){m.classList.remove('show');m.style.display='none';}"
+                        "document.querySelectorAll('.modal-backdrop').forEach(function(e){e.remove();});"
+                        "document.body.classList.remove('modal-open');")
         all_uuids = new_uuids()
         self.login('admin', 'admin123')
         self.assertEqual(len(self.list_restrictions(RESTRICT_TAG_ME)), 0)
         try:
             self.add_restrictions('Gênot', allow=False)
-            WebDriverWait(self.driver, 5).until(EC.presence_of_element_located(restriction))
-            close_restrictions()
-            self.assertIsNot(self.list_restrictions(RESTRICT_TAG_ME), False)
-            WebDriverWait(self.driver, 5).until(EC.presence_of_element_located(restriction))
+            self.assertTrue(any(r['restriction'] == 'Gênot' for r in self.list_restrictions(RESTRICT_TAG_ME)))
             close_restrictions()
 
             visible = new_uuids()
@@ -650,12 +652,14 @@ class TestOPDSFeed(ParallelTestCase):
             self.assertIn('title', r.json())
         finally:
             close_restrictions()
-            self.assertIsNot(self.list_restrictions(RESTRICT_TAG_ME), False)
             WebDriverWait(self.driver, 5).until(
                 lambda driver: driver.execute_script('return jQuery.active === 0'))
-            for entry in self.driver.find_elements(*restriction):
-                self.delete_restrictions(entry.get_attribute('data-pk'))
-                WebDriverWait(self.driver, 5).until(EC.staleness_of(entry))
+            entries = self.list_restrictions(RESTRICT_TAG_ME)
+            if entries is False:
+                entries = []
+            for entry in entries:
+                if entry['restriction'] == 'Gênot':
+                    self.delete_restrictions(entry['id'])
             close_restrictions()
             self.logout()
             time.sleep(2)

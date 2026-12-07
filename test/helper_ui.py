@@ -693,6 +693,15 @@ class ui_class():
         add.click()
 
     def list_restrictions(self, type, username=""):
+        modal = self.check_element_on_page((By.ID, "restrictModal"), timeout=1)
+        if modal and modal.is_displayed():
+            close = self.check_element_on_page((By.ID, "restrict_close"))
+            if close:
+                close.click()
+                WebDriverWait(self.driver, 5).until(EC.invisibility_of_element(modal))
+                WebDriverWait(self.driver, 5).until(
+                    EC.invisibility_of_element_located((By.CLASS_NAME, "modal-backdrop")))
+
         if type == RESTRICT_TAG_ME:
             if not self.goto_page('user_setup'):
                 return False
@@ -759,25 +768,21 @@ class ui_class():
         table_id='restrict-elements-table'
         if not self.check_element_on_page((By.ID, table_id)):
             return False
-        parser = lxml.etree.HTMLParser()
-        html = self.driver.page_source
-
-        tree = lxml.etree.parse(StringIO(html), parser)
-        vals = tree.xpath("//table[@id='"+table_id+"']/tbody/tr")
+        rows = self.driver.execute_script(
+            "return $('#restrict-elements-table').bootstrapTable('getData') || [];")
         val = list()
-        for va in vals:
-            try:
-                go = va.getchildren()[0].getchildren()
-                id = go[0].attrib['data-pk']
-                editButton = self.driver.find_element(By.CSS_SELECTOR, "a[data-pk='"+id+"']")
-                delButton = self.driver.find_element(By.CSS_SELECTOR, "div[data-restriction-id='"+id+"']")
-                val.append({'restriction':go[0].text,
-                            'delete': delButton,
-                            'edit':editButton,
-                            'id':id,
-                            'type': va[1].text})
-            except IndexError:
-                pass
+        for row in rows:
+            id = row.get('id', '')
+            if not id:
+                continue
+            restriction = row.get('Element', '')
+            restriction_type = row.get('type', '')
+            delButton = self.check_element_on_page((By.CSS_SELECTOR, "div[data-restriction-id='" + id + "']"))
+            val.append({'restriction': restriction,
+                        'delete': delButton,
+                        'edit': None,
+                        'id': id,
+                        'type': restriction_type})
         return val
 
     def edit_restrictions(self, id,  new_value, accept):
@@ -818,8 +823,12 @@ class ui_class():
             add = self.check_element_on_page((By.ID, "submit_restrict"))
         if not edit:
             return False
-        edit.clear()
-        edit.send_keys(new_value)
+        if isinstance(new_value, str):
+            values = [new_value]
+        else:
+            values = new_value
+        self.driver.execute_script("if(arguments[0].tomselect){arguments[0].tomselect.clear();}", edit)
+        self.select_tom_select_options(self.check_element_on_page((By.ID, "add_restriction")), values)
         if not add:
             return False
         add.click()

@@ -100,9 +100,11 @@ class TestSTARTTLS(ParallelTestCase):
         # user_id = password_link[password_link.rfind("/")+1:]
         self.logout()
         self.assertTrue(wait_Email_received(self.email_server.handler.check_email_received))
-        user, passw = self.email_server.handler.extract_register_info()
+        reset_link = self.email_server.handler.extract_password_reset_link()
         self.email_server.handler.reset_email_received()
-        self.assertTrue(self.login(user, passw))
+        self.assertTrue(reset_link)
+        self.assertTrue(self.reset_password_via_link(reset_link, 'starttls_reset123AbC*!'))
+        self.assertTrue(self.login('paswd_resend', 'starttls_reset123AbC*!'))
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
         self.logout()
         self.login('admin','admin123')

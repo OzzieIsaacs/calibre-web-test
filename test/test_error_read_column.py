@@ -49,6 +49,16 @@ class TestErrorReadColumn(ParallelTestCase):
         self.fill_view_config({'config_read_column': ""})
         self.assertTrue(self.check_element_on_page((By.ID, 'flash_success')))
 
+    def test_info_flash_on_restricted_column_change(self):
+        self.fill_view_config({'config_restricted_column': "Custom Text 人物 *'()&"})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_info")))
+        self.fill_view_config({'config_restricted_column': "Custom Text 人物 *'()&"})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+        self.assertFalse(self.check_element_on_page((By.ID, "flash_info")))
+        self.fill_view_config({'config_restricted_column': "None"})
+        self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
+
     def test_invalid_custom_column(self):
         self.fill_view_config({'config_restricted_column': "Custom Text 人物 *'()&"})
         self.edit_book(10, custom_content={"Custom Text 人物 *'()&": 'test'})
