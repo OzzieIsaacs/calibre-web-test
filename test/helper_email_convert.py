@@ -111,6 +111,14 @@ class MyMessage:
                 return [key_values[0], key_values[1]]
         return [False, False]
 
+    def extract_password_reset_link(self):
+        if self.message:
+            message = base64.b64decode(self.message).decode('utf-8')
+            links = re.findall(r'(https?://[^\s\r\n]+)', message)
+            if len(links):
+                return links[0].strip()
+        return False
+
     def check_email_received(self):
         if 0 < self.size < 1000:
             return bool(self.message)

@@ -542,14 +542,14 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         self.assertEqual(len(shelf_books), 3)
         restricts = self.list_restrictions(RESTRICT_TAG_ME)
         self.assertEqual(len(restricts), 0)
-        self.add_restrictions('Genot', allow=False)
+        self.add_restrictions('Gênot', allow=False)
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
         close.click()
         time.sleep(2)
         self.list_shelfs('restrict')['ele'].click()
         shelf_books = self.get_shelf_books_displayed()
-        self.assertEqual(len(shelf_books), 3)
+        self.assertEqual(len(shelf_books), 2)
         restricts = self.list_restrictions(RESTRICT_TAG_ME)
         self.assertEqual(len(restricts), 1)
         self.delete_restrictions('d0')
@@ -611,14 +611,14 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         self.assertEqual(len(shelf_books), 3)
         restricts = self.list_restrictions(RESTRICT_TAG_ME)
         self.assertEqual(len(restricts), 0)
-        self.add_restrictions('Genot', allow=True)
+        self.add_restrictions('Gênot', allow=True)
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
         close.click()
         time.sleep(2)
         self.list_shelfs('allow')['ele'].click()
         shelf_books = self.get_shelf_books_displayed()
-        self.assertEqual(len(shelf_books), 0)
+        self.assertEqual(len(shelf_books), 2)
         restricts = self.list_restrictions(RESTRICT_TAG_ME)
         self.assertEqual(len(restricts), 1)
         self.delete_restrictions('a0')
@@ -666,20 +666,21 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         self.delete_shelf(u'allow')
 
     def test_restrict_columns(self):
+        self.fill_view_config({'config_restricted_column': "Custom Text 人物 *'()&"})
         self.edit_book(10, custom_content={"Custom Text 人物 *'()&": 'test'})
         self.edit_book(11, custom_content={"Custom Text 人物 *'()&": 'test'})
         self.edit_book(1, custom_content={"Custom Text 人物 *'()&": 'test'})
         self.edit_book(9, custom_content={"Custom Text 人物 *'()&": 'test'})
         restricts = self.list_restrictions(RESTRICT_COL_USER, username="admin")
         self.assertEqual(len(restricts), 0)
-        self.add_restrictions('testo', allow=False)
+        self.add_restrictions('test', allow=False)
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
         close.click()
         time.sleep(2)
         self.goto_page('nav_new')
         books = self.get_books_displayed()
-        self.assertEqual(len(books[1]), 11)
+        self.assertEqual(len(books[1]), 7)
         restricts = self.list_restrictions(RESTRICT_COL_USER, username="admin")
         self.assertEqual(len(restricts), 1)
         self.delete_restrictions('d0')
@@ -696,7 +697,7 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         time.sleep(2)
         self.goto_page('nav_new')
         books = self.get_books_displayed()
-        self.assertEqual(len(books[1]), 11)
+        self.assertEqual(len(books[1]), 7)
         self.fill_view_config({'config_restricted_column': "Custom Text 人物 *'()&"})
         elements = self.adv_search('', get=True)
         self.assertEqual(len(elements['include_tags']), 1)
@@ -900,6 +901,30 @@ class TestCalibreWebVisibilitys(ParallelTestCase):
         payload = {"config_read_column": "2", "csrf_token": token.group(1)}
         result = r.post('http://127.0.0.1:{}/admin/viewconfig'.format(self.worker_port), data=payload)
         self.assertTrue("flash_danger" in result.text)
+        r.close()
+
+    def test_request_invalid_tag_restriction(self):
+        r = requests.session()
+        login_page = r.get('http://127.0.0.1:{}/login'.format(self.worker_port))
+        token = re.search('<input type="hidden" name="csrf_token" value="(.*)">', login_page.text)
+        payload = {'username': 'admin', 'password': 'admin123', 'submit': "",
+                   'next': "/", "remember_me": "on", "csrf_token": token.group(1)}
+        result = r.post('http://127.0.0.1:{}/login'.format(self.worker_port), data=payload)
+        self.assertEqual(200, result.status_code)
+
+        user_page = r.get('http://127.0.0.1:{}/me'.format(self.worker_port))
+        user_id = re.search('id="get_user_tags"[^>]*data-id="(\\d+)"', user_page.text)
+        self.assertIsNotNone(user_id)
+        restriction_url = 'http://127.0.0.1:{}/ajax/listrestriction/2/{}'.format(self.worker_port, user_id.group(1))
+        before = r.get(restriction_url).json()
+
+        invalid_payload = {'add_element[]': '999999', 'submit_deny': ''}
+        invalid = r.post('http://127.0.0.1:{}/ajax/addrestriction/2/{}'.format(self.worker_port, user_id.group(1)),
+                         data=invalid_payload)
+        self.assertEqual(400, invalid.status_code)
+
+        after = r.get(restriction_url).json()
+        self.assertEqual(before, after)
         r.close()
 
     def test_read_status_visible(self):

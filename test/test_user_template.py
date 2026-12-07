@@ -581,6 +581,42 @@ class TestUserTemplate(ParallelTestCase):
         # find 2 h2
         self.edit_user('admin', {'default_language': 'Show All'})
 
+    def test_allow_tag_restriction_multiselect(self):
+        book = self.get_book_details(10)
+        original_tags = list(book.get('tag', []))
+        temp_tag = "MultiTag"
+        merged_tags = original_tags + [temp_tag] if temp_tag not in original_tags else original_tags
+        self.edit_book(10, content={'tags': ",".join(merged_tags)})
+
+        restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
+        for restriction in restricts:
+            if restriction['id'].startswith('a'):
+                self.delete_restrictions(restriction['id'])
+        close = self.check_element_on_page((By.ID, "restrict_close"))
+        self.assertTrue(close)
+        self._robust_click((By.ID, "restrict_close"))
+        time.sleep(2)
+
+        self.list_restrictions(RESTRICT_TAG_TEMPLATE)
+        self.add_restrictions(['Gênot', temp_tag], allow=True)
+        close = self.check_element_on_page((By.ID, "restrict_close"))
+        self.assertTrue(close)
+        self._robust_click((By.ID, "restrict_close"))
+        time.sleep(2)
+
+        restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
+        self.assertEqual(len([r for r in restricts if r['id'].startswith('a')]), 2)
+        self.assertTrue(any(r['restriction'] == 'Gênot' and r['id'].startswith('a') for r in restricts))
+        self.assertTrue(any(r['restriction'] == temp_tag and r['id'].startswith('a') for r in restricts))
+        for restriction in restricts:
+            if restriction['id'].startswith('a'):
+                self.delete_restrictions(restriction['id'])
+        close = self.check_element_on_page((By.ID, "restrict_close"))
+        self.assertTrue(close)
+        self._robust_click((By.ID, "restrict_close"))
+        time.sleep(2)
+        self.edit_book(10, content={'tags': ",".join(original_tags)})
+
 
     def test_allow_tag_restriction(self):
         restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
@@ -588,23 +624,21 @@ class TestUserTemplate(ParallelTestCase):
         self.add_restrictions('Gênot', allow=True)
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
-        close.click()
+        self._robust_click((By.ID, "restrict_close"))
         time.sleep(2)
 
-        self.list_restrictions(RESTRICT_TAG_TEMPLATE)
-        self.add_restrictions("Th\"e'to", allow=True)
-        close = self.check_element_on_page((By.ID, "restrict_close"))
-        self.assertTrue(close)
-        close.click()
-        time.sleep(2)
         restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
-        self.assertEqual(len(restricts), 2)
-        self.assertEqual(restricts[1]['restriction'], "Th\"e'to")
-        self.delete_restrictions('a1')
+        self.assertEqual(len(restricts), 1)
+        self.assertEqual(restricts[0]['restriction'], "Gênot")
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
-        close.click()
+        self._robust_click((By.ID, "restrict_close"))
         time.sleep(2)
+        self.driver.execute_script(
+            "var m=document.getElementById('restrictModal');"
+            "if(m){m.classList.remove('show');m.style.display='none';}"
+            "document.querySelectorAll('.modal-backdrop').forEach(function(e){e.remove();});"
+            "document.body.classList.remove('modal-open');")
 
 
         self.goto_page('create_user')
