@@ -589,9 +589,12 @@ class TestUserTemplate(ParallelTestCase):
         self.edit_book(10, content={'tags': ",".join(merged_tags)})
 
         restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
-        for restriction in restricts:
-            if restriction['id'].startswith('a'):
-                self.delete_restrictions(restriction['id'])
+        while any(restriction['id'].startswith('a') for restriction in restricts):
+            for restriction in restricts:
+                if restriction['id'].startswith('a'):
+                    self.delete_restrictions(restriction['id'])
+                    break
+            restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
         self._robust_click((By.ID, "restrict_close"))
@@ -608,9 +611,12 @@ class TestUserTemplate(ParallelTestCase):
         self.assertEqual(len([r for r in restricts if r['id'].startswith('a')]), 2)
         self.assertTrue(any(r['restriction'] == 'Gênot' and r['id'].startswith('a') for r in restricts))
         self.assertTrue(any(r['restriction'] == temp_tag and r['id'].startswith('a') for r in restricts))
-        for restriction in restricts:
-            if restriction['id'].startswith('a'):
-                self.delete_restrictions(restriction['id'])
+        while any(restriction['id'].startswith('a') for restriction in restricts):
+            for restriction in restricts:
+                if restriction['id'].startswith('a'):
+                    self.delete_restrictions(restriction['id'])
+                    break
+            restricts = self.list_restrictions(RESTRICT_TAG_TEMPLATE)
         close = self.check_element_on_page((By.ID, "restrict_close"))
         self.assertTrue(close)
         self._robust_click((By.ID, "restrict_close"))
