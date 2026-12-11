@@ -29,6 +29,10 @@ class TestLoadMetadataScholar(ParallelTestCase):
             raise
 
     def test_load_metadata(self):
+        def click_provider_toggle(provider_checkbox):
+            provider_id = provider_checkbox.get_attribute("id")
+            self.check_element_on_page((By.CSS_SELECTOR, "label[for=\"{}\"]".format(provider_id))).click()
+
         self.fill_basic_config({'config_uploading': 1})
         wait_for_reboot(f"http://127.0.0.1:{self.worker_port}")
         self.assertTrue(self.check_element_on_page((By.ID, "flash_success")))
@@ -44,7 +48,7 @@ class TestLoadMetadataScholar(ParallelTestCase):
         amazon = self.check_element_on_page((By.ID, "show-Amazon"))
         time.sleep(3)
         self.assertTrue(amazon)
-        amazon.click()
+        click_provider_toggle(amazon)
         self.assertTrue(google_scholar)
         self.assertTrue(google)
         self.assertTrue(comic_vine)
@@ -58,8 +62,8 @@ class TestLoadMetadataScholar(ParallelTestCase):
         self.assertEqual(10, len(scholar_results))
         self.assertEqual(0, len([r for r in results if 'amazon.com' in r['source']]))
         # Remove one search element
-        comic_vine.click()
-        google.click()
+        click_provider_toggle(comic_vine)
+        click_provider_toggle(google)
         results = self.find_metadata_results()
         self.assertEqual(10, len(results))
         results[0]['cover_element'].click()

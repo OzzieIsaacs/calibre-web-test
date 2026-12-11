@@ -125,7 +125,7 @@ if (element !== null) {
 
 If `toggleButton is null` or many `Missing translations` messages appear after an update, the template IDs/l10n keys are out of sync with the new `viewer.js` and `viewer.ftl`. In that case re-sync `readpdf.html` with the same pdf.js release again.
 
-## Bootstrap-Table
+## Vendor-Patch Bootstrap-Table
 
 ### 1) Handling special html chars
 Reported in https://github.com/janeczku/calibre-web/issues/2097 the original sources of bootstrap-table (editable) having a bug displaying html special characters (',",\,<,>)
@@ -140,6 +140,14 @@ Reported by me here https://github.com/wenzhixin/bootstrap-table/issues/5715.
 The fix has to be applied in bootstrap-table-editable.min.js (located in /cps/static/js/libs/bootstrap-table). Bold text has to be changed. 
 
 i.off("save").on("save",(function(t,o){var i=t.currentTarget,a=o.**newValue**,u=n.default(i)
+
+### 3) Rating editor clear icon positioning
+For calibre-web we also patch `bootstrap-editable.min.js` (same directory) to avoid overlap between number input spinner controls and the clear icon (`editable-clear-x`) in the rating editor.
+
+- keep `padding-right` at the default plugin value (`24`)
+- in number input `postrender`, set clear icon position to:
+
+`this.$clear&&this.$clear.css({right:6})`
 
 # Debug outputs and more
 The following environment variables can be set to control debugging output
