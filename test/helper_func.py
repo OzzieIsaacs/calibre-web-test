@@ -3,12 +3,11 @@
 import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import BytesIO
-from PIL import Image
+from PIL import Image, ImageDraw
 import re
 import requests
 import subprocess
-import mimetypes
+import json
 from config_test import CALIBRE_WEB_PATH, BOOT_TIME, VENV_PYTHON, base_path, TEST_OS
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.firefox.options import Options
@@ -27,19 +26,13 @@ import socket
 import importlib
 import datetime
 import smtplib
+from html import escape
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from email.mime.base import MIMEBase
-from email import encoders
+from email.mime.image import MIMEImage
 import zipfile
 from bs4 import BeautifulSoup
 import codecs
-
-try:
-    import pdfkit
-    convert_config = True
-except ImportError:
-    convert_config = False
 try:
     from config_email import E_MAIL_ADDRESS, E_MAIL_SERVER_ADDRESS, STARTSSL, EMAIL_SERVER_PORT
     from config_email import E_MAIL_LOGIN, E_MAIL_PASSWORD
@@ -469,19 +462,175 @@ def save_logfiles(inst, module_name, index=""):
     inst.assertTrue(result == "", "Exception in File {}".format(result))
 
 
-def get_attachment(filename):
-    file_ = open(filename, 'rb')
-    data = file_.read()
-    file_.close()
-    content_type, encoding = mimetypes.guess_type(filename)
-    if content_type is None or encoding is not None:
-        content_type = 'application/octet-stream'
-    main_type, sub_type = content_type.split('/', 1)
-    attachment = MIMEBase(main_type, sub_type)
-    attachment.set_payload(data)
-    encoders.encode_base64(attachment)
-    attachment.add_header('Content-Disposition', 'attachment', filename=filename)
-    return attachment
+def _mail_report_content(result_file):
+    def _render_summary_chart(success_count, fail_count, error_count, skip_count):
+        width, height = 455, 218
+        image = Image.new("RGB", (width, height), "white")
+        draw = ImageDraw.Draw(image)
+
+        pie_center_x = 109
+        pie_center_y = 109
+        pie_radius = 86
+        pie_box = (
+            pie_center_x - pie_radius,
+            pie_center_y - pie_radius,
+            pie_center_x + pie_radius,
+            pie_center_y + pie_radius,
+        )
+
+        parts = [
+            ("Pass", max(int(success_count), 0), "#5cb85c"),
+            ("Fail", max(int(fail_count), 0), "#d9534f"),
+            ("Error", max(int(error_count), 0), "#5bc0de"),
+            ("Skip", max(int(skip_count), 0), "#f0ad4e"),
+        ]
+        total_parts = sum(value for _, value, _ in parts)
+        if total_parts == 0:
+            draw.ellipse(pie_box, fill="#e0e0e0", outline="#c8c8c8")
+        else:
+            start_angle = 0.0
+            for _, value, color in parts:
+                if value == 0:
+                    continue
+                extent = (value / total_parts) * 360.0
+                draw.pieslice(pie_box, start=start_angle, end=start_angle + extent, fill=color, outline="white")
+                start_angle += extent
+
+        legend_x = 234
+        legend_y = 34
+        for label, value, color in parts:
+            draw.rectangle((legend_x, legend_y, legend_x + 14, legend_y + 14), fill=color, outline="#999999")
+            draw.text((legend_x + 22, legend_y), f"{label}: {value}", fill="#222222")
+            legend_y += 39
+
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
+
+    def _format_datetime_for_mail(value):
+        if not value:
+            return "-"
+        if isinstance(value, datetime.datetime):
+            dt_value = value
+        else:
+            dt_value = None
+            try:
+                dt_value = datetime.datetime.fromisoformat(str(value))
+            except ValueError:
+                try:
+                    time_value = datetime.datetime.strptime(str(value), "%H:%M:%S").time()
+                    dt_value = datetime.datetime.combine(datetime.datetime.now().date(), time_value)
+                except ValueError:
+                    return str(value)
+        return dt_value.strftime("%H:%M:%S %d.%m.%Y")
+
+    with open(result_file, "r", encoding="utf-8") as file:
+        report_data = json.load(file)
+
+    header = report_data[2] if len(report_data) > 2 and isinstance(report_data[2], dict) else {}
+    status = header.get("status", {})
+    start_time = _format_datetime_for_mail(header.get("start_time", "-"))
+    stop_time = _format_datetime_for_mail(header.get("stop_time", "-"))
+    duration = status.get("duration", "-")
+    total_duration = status.get("total_duration", "-")
+    total = status.get("total", 0)
+    success = status.get("success", 0)
+    failure = status.get("failure", 0)
+    error = status.get("error", 0)
+    skip = status.get("skip", 0)
+
+    failed_or_error_tests = []
+    for class_result in report_data[4] if len(report_data) > 4 and isinstance(report_data[4], list) else []:
+        for test_result in class_result.get("tests", []):
+            test_status = test_result.get("status", "")
+            if test_status not in ("FAIL", "ERROR"):
+                continue
+            test_output = test_result.get("script", {}).get("output", "") or "-"
+            failed_or_error_tests.append(
+                {
+                    "status": test_status,
+                    "desc": test_result.get("desc", "-"),
+                    "output": test_output,
+                }
+            )
+
+    text_rows = [
+        ("Start", start_time),
+        ("Stop", stop_time),
+        ("Duration", duration),
+        ("Total", total),
+        ("Success", success),
+        ("Failure", failure),
+        ("Error", error),
+        ("Skip", skip),
+    ]
+    label_width = max(len(label) for label, _ in text_rows)
+    message_text = "\n".join(f"{label.ljust(label_width)} : {value}" for label, value in text_rows) + "\n"
+    if failed_or_error_tests:
+        message_text += "\nFailed / Error Tests:\n"
+        for test_entry in failed_or_error_tests:
+            output_line = test_entry["output"].replace("\n", " ")[:220]
+            message_text += (
+                f"- {test_entry['status']}: {test_entry['desc']}\n"
+                f"  Output: {output_line}\n"
+            )
+
+    details_html = ""
+    if failed_or_error_tests:
+        details_rows = []
+        for test_entry in failed_or_error_tests:
+            row_style = "background:#f8d7da;" if test_entry["status"] == "FAIL" else "background:#dbeafe;"
+            details_rows.append(
+                f"<tr style='{row_style}'>"
+                f"<td style='padding:6px;border:1px solid #000;'>{escape(test_entry['status'])}</td>"
+                f"<td style='padding:6px;border:1px solid #000;'>{escape(test_entry['desc'])}</td>"
+                f"<td style='padding:6px;border:1px solid #000;white-space:pre-wrap;'>{escape(test_entry['output'][:1200])}</td>"
+                "</tr>"
+            )
+        details_html = (
+            "<p style='margin:16px 0 8px;'><strong>Failed / Error Tests</strong></p>"
+            "<table style='width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px;border:1px solid #000;'>"
+            "<tr style='background:#f0f0f0;'>"
+            "<th style='text-align:left;padding:6px;border:1px solid #000;'>Type</th>"
+            "<th style='text-align:left;padding:6px;border:1px solid #000;'>Test</th>"
+            "<th style='text-align:left;padding:6px;border:1px solid #000;'>Output</th>"
+            "</tr>"
+            + "".join(details_rows)
+            + "</table>"
+        )
+
+    chart_image = _render_summary_chart(success, failure, error, skip)
+
+    message_html = f"""
+    <html>
+      <body>
+        <p style="text-align:center;margin:0 0 12px;"><img src="cid:summary_chart" width="455" height="218" alt="Test summary chart"></p>
+        <table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px;margin:0 0 12px;">
+          <tr><td style="padding:4px 10px 4px 0;"><strong>Start</strong></td><td style="padding:4px 0;">{escape(str(start_time))}</td></tr>
+          <tr><td style="padding:4px 10px 4px 0;"><strong>Stop</strong></td><td style="padding:4px 0;">{escape(str(stop_time))}</td></tr>
+          <tr><td style="padding:4px 10px 4px 0;"><strong>Duration</strong></td><td style="padding:4px 0;">{escape(str(duration))}</td></tr>
+        </table>
+        <table style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px;">
+          <tr style="background:#f0f0f0;">
+            <th style="text-align:center;padding:6px;border:1px solid #dcdcdc;">Total</th>
+            <th style="text-align:center;padding:6px;border:1px solid #dcdcdc;">Success</th>
+            <th style="text-align:center;padding:6px;border:1px solid #dcdcdc;">Failure</th>
+            <th style="text-align:center;padding:6px;border:1px solid #dcdcdc;">Error</th>
+            <th style="text-align:center;padding:6px;border:1px solid #dcdcdc;">Skip</th>
+          </tr>
+          <tr>
+            <td style="text-align:center;padding:6px;border:1px solid #dcdcdc;">{total}</td>
+            <td style="text-align:center;padding:6px;border:1px solid #dcdcdc;">{success}</td>
+            <td style="text-align:center;padding:6px;border:1px solid #dcdcdc;">{failure}</td>
+            <td style="text-align:center;padding:6px;border:1px solid #dcdcdc;">{error}</td>
+            <td style="text-align:center;padding:6px;border:1px solid #dcdcdc;">{skip}</td>
+          </tr>
+        </table>
+        {details_html}
+      </body>
+    </html>
+    """
+    return message_text, message_html, chart_image
 
 
 def finishing_notifier(result_file):
@@ -490,22 +639,21 @@ def finishing_notifier(result_file):
             result_upload(TEST_OS)
     except Exception as e:
         print(e)
-    if convert_config:
-        # needed for newer versions of wkhtmltopdf
-        options = {
-            "enable-local-file-access": None
-        }
     try:
-        pdfkit.from_file(result_file, 'out.pdf', options=options)
         if email_config:
-            msg = MIMEMultipart()
-            message = MIMEText('Calibre-Web Tests finished')
+            message_text, message_html, chart_image = _mail_report_content(result_file)
+            msg = MIMEMultipart("related")
+            alt_msg = MIMEMultipart("alternative")
             msg['Subject'] = 'Calibre-Web Tests on ' + TEST_OS + ' finished'
             msg['From'] = E_MAIL_ADDRESS
             msg['To'] = E_MAIL_ADDRESS
-            msg.attach(message)
-            if convert_config:
-                msg.attach(get_attachment('out.pdf'))
+            alt_msg.attach(MIMEText(message_text, "plain", "utf-8"))
+            alt_msg.attach(MIMEText(message_html, "html", "utf-8"))
+            msg.attach(alt_msg)
+            chart_attachment = MIMEImage(chart_image, _subtype="png")
+            chart_attachment.add_header("Content-ID", "<summary_chart>")
+            chart_attachment.add_header("Content-Disposition", "inline", filename="summary_chart.png")
+            msg.attach(chart_attachment)
             s = smtplib.SMTP(E_MAIL_SERVER_ADDRESS, EMAIL_SERVER_PORT)
             if STARTSSL:
                 s.starttls()
@@ -513,8 +661,6 @@ def finishing_notifier(result_file):
                 s.login(E_MAIL_LOGIN, E_MAIL_PASSWORD)
             s.send_message(msg)
             s.quit()
-        if convert_config:
-            os.remove('out.pdf')
     except Exception as e:
         print(e)
 

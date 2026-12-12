@@ -418,11 +418,11 @@ def main():
         failed = True
         print(f"[System] Incomplete result collection: {collection_error}")
 
-    html_file = combine_reports()
+    combine_reports()
     # E-Mail tests finished
     result_json = OUTPUT_FILE
 
-    finishing_notifier(html_file)
+    finishing_notifier(result_json)
     if os.path.isfile(result_json):
         result_move(result_json)
     poweroff(power)
