@@ -8,11 +8,25 @@ __pycache__/
 .Python
 env/
 eggs/
-test/files/
+test/files/*.key
+test/files/*.crt
+test/files/*.cert.pem
+test/files/kepubify-linux-64bit
+test/files/client_secrets.json
+test/files/gdrive_credentials
+test/files/gmail.json
 .eggs/
 *.egg-info/
 .installed.cfg
 *.egg
+
+# Test local/environment files
+test/config*.py
+!test/config_files/
+!test/config_files/**
+test/geckodriver.exe
+test/outcome/
+test/venv/
 
 # Helper files
 *.db

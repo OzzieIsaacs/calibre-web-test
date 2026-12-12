@@ -41,6 +41,13 @@ class TestEditAuthorsGdrive(ParallelTestCase):
             cls._handle_setup_failure(e)
             raise
 
+    @classmethod
+    def tearDownClass(cls):
+        title_epub = os.path.join(base_path, "files", "title.epub")
+        if os.path.isfile(title_epub):
+            os.remove(title_epub)
+        super().tearDownClass()
+
     # One book of the author present
     def test_change_capital_one_author_one_book(self):
         fs = connect_gdrive("test")

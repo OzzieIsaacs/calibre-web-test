@@ -25,7 +25,7 @@ STATE_FILE = os.path.join(RESOURCE_DIR, "resources.json")
 LOCK_FILE = os.path.join(RESOURCE_DIR, "resources.lock")
 
 log_now = datetime.now().strftime("%H%M%S")
-LOG_FILE = os.path.join(TEST_BASE, f"test_runner_{log_now}.log")
+LOG_FILE = os.path.join(base_path, "outcome",  f"test_runner_{log_now}.log")
 
 
 logger = logging.getLogger("calibre_web_test.test_runner")

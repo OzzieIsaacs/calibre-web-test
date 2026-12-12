@@ -22,6 +22,7 @@ from twisted.logger import globalLogPublisher
 from twisted.logger import textFileLogObserver
 from twisted.logger import FilteringLogObserver, LogLevelFilterPredicate
 import time
+from config_test import base_path
 
 LDAP_AUTH_ANON = 0
 LDAP_AUTH_UNAUTH = 1
@@ -510,7 +511,9 @@ class TestLDAPServer(threading.Thread):
         threading.Thread.__init__(self)
         self.is_running = False
 
-        logfile = open("ldaptor.log", 'a')
+        outcome_dir = os.path.join(base_path, "outcome")
+        os.makedirs(outcome_dir, exist_ok=True)
+        logfile = open(os.path.join(outcome_dir, "ldaptor.log"), 'a')
 
         level = LogLevel.info
         predicate = LogLevelFilterPredicate(defaultLogLevel=level)

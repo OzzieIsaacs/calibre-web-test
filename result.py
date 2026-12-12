@@ -1,9 +1,9 @@
 import os
-from test.config_test import CALIBRE_WEB_PATH
+from test.config_test import CALIBRE_WEB_PATH, base_path
 from jinja2 import Template
 
 
-DEFAULT_TEMPLATE = os.path.join(os.path.dirname(__file__), "report_template.html")
+DEFAULT_TEMPLATE = os.path.join(base_path, "files", "report_template.html")
 
 
 def load_template(template):
