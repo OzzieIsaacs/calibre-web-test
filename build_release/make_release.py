@@ -9,7 +9,6 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import glob
 import shutil
 import subprocess
-import codecs
 import re
 import tarfile
 import platform
@@ -28,7 +27,7 @@ else:
 
 
 def find_version(file_paths):
-    with codecs.open(file_paths, 'r') as fp:
+    with open(file_paths, 'r') as fp:
         version_file = fp.read()
     version_match = re.search(r"^STABLE_VERSION\s+=\s+['\"](.*)['\"]",
                               version_file, re.M)
@@ -46,12 +45,11 @@ def change_config(target_file, config, value):
         else:
             open(home_file, 'w').close()
         return
-    with codecs.open(target_file, 'r') as fp:
+    with open(target_file, 'r') as fp:
         file = fp.read()
     replaced = re.sub("(" + config + r"\s+=\s+)(.*)", r"\1" + value, file)
-    f = codecs.open(target_file, "w")
-    f.write(replaced)
-    f.close()
+    with open(target_file, "w") as f:
+        f.write(replaced)
 
 
 def update_requirements_cfg():
@@ -256,7 +254,7 @@ def create_python_environment():
     # Adding precompiled dependencies for Windows
     if os.name == "nt":
         print("* Adding precompiled dependencies for executable for Windows")
-        add_dependency(["local|LDAP_WHL|python-ldap"], "")
+        add_dependency(VENV_PYTHON, ["local|LDAP_WHL|python-ldap"], "None")
 
     print("* Adding dependencies for executable from optional_requirements file")
     optional_requirements_file = os.path.join(FILEPATH, 'optional-requirements.txt')
@@ -332,7 +330,6 @@ def create_executable():
                          shell=True,
                          stdout=subprocess.PIPE,
                          stdin=subprocess.PIPE)
-    p.communicate()[0]
     p.wait()
 
     # check successful
