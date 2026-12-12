@@ -420,7 +420,7 @@ def main():
 
     html_file = combine_reports()
     # E-Mail tests finished
-    result_json = os.path.join(os.path.join(os.path.dirname(__file__), OUTPUT_FILE))
+    result_json = OUTPUT_FILE
 
     finishing_notifier(html_file)
     if os.path.isfile(result_json):

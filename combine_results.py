@@ -3,14 +3,15 @@
 
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from result import generate_html
 from helper_environment import environment
 import os
 
 
-INPUT_DIR = "test_reports"
-OUTPUT_FILE = "test.json"
+BASE_DIR = os.path.dirname(__file__)
+INPUT_DIR = os.path.join(BASE_DIR, "test_reports")
+OUTPUT_FILE = os.path.join(BASE_DIR, "test.json")
 
 TITLE = "Calibre-Web Tests"
 DESCRIPTION = "Systemtests for Calibre-web"
@@ -67,7 +68,7 @@ def determine_class_style(stats: dict) -> str:
 
 
 def combine_reports():
-    input_path = Path(os.path.join(os.path.dirname(__file__), INPUT_DIR))
+    input_path = Path(INPUT_DIR)
 
     json_files = sorted(input_path.glob("*.json"))
 
@@ -194,35 +195,35 @@ def combine_reports():
 
             class_counter += 1
 
-    # Beispiel-Datum ergänzen
     today = datetime.now().date()
 
     global_start_dt = datetime.combine(today, global_start.time())
     global_stop_dt = datetime.combine(today, global_stop.time())
+    if global_stop_dt < global_start_dt:
+        global_stop_dt += timedelta(days=1)
 
-    global_start_dt = global_start_dt.replace(microsecond=1)
-    global_stop_dt = global_stop_dt.replace(microsecond=1)
+    elapsed_duration_seconds = (global_stop_dt - global_start_dt).total_seconds()
 
     output = [
         TITLE,
         DESCRIPTION,
         {
-            "start_time": global_start_dt.isoformat(),
+            "start_time": global_start_dt.isoformat(timespec="seconds"),
             "status": {
                 "total": total_tests,
                 "error": total_error,
                 "failure": total_failure,
                 "skip": total_skip,
                 "success": total_success,
-                "duration": format_duration(total_duration_seconds),
+                "duration": format_duration(elapsed_duration_seconds),
+                "total_duration": format_duration(total_duration_seconds),
             },
-            "stop_time": global_stop_dt.isoformat(),
+            "stop_time": global_stop_dt.isoformat(timespec="seconds"),
         },
         summary_per_class,
         class_details,
         environment.get_Environment(),
     ]
-    out_file = os.path.join(os.path.dirname(__file__), OUTPUT_FILE)
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
         json.dump(output, f, indent=4, ensure_ascii=False)
 
