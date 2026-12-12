@@ -1,8 +1,10 @@
-import logging, sys
+import logging, sys, os
 from logging.handlers import RotatingFileHandler
 from logging import StreamHandler
+from config_test import base_path
 
 LOG_NAME = 'aiosmtd'
+OUTCOME_DIR = os.path.join(base_path, "outcome")
 
 class Log(object):
 
@@ -19,8 +21,9 @@ class Log(object):
 
     def _add_handler(self):
         try:            
+            os.makedirs(OUTCOME_DIR, exist_ok=True)
             handler = RotatingFileHandler(
-                './%s.log' % self.log_name,
+                os.path.join(OUTCOME_DIR, '%s.log' % self.log_name),
                 maxBytes=10485760,
                 backupCount=3,
                 encoding="utf-8"

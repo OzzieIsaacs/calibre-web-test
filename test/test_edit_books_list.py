@@ -294,8 +294,8 @@ class TestEditBooksList(ParallelTestCase):
         bl = self.get_books_list(1)
         self.assertTrue(bl['column'])
         bl['column'].click()
-        self.assertEqual(20, len(bl['column_elements']))
-        self.assertEqual(22, len(bl['table'][0]))
+        self.assertEqual(21, len(bl['column_elements']))
+        self.assertEqual(23, len(bl['table'][0]))
         for indx, element in enumerate(bl['column_elements']):
             if element.is_selected():
                 self.assertTrue(bl['column_texts'][indx].text in bl['table'][0])
@@ -303,12 +303,12 @@ class TestEditBooksList(ParallelTestCase):
         bl = self.get_books_list(2)
         self.assertTrue(bl['column'])
         bl['column'].click()
-        self.assertEqual(20, len(bl['column_elements']))
-        self.assertEqual(15, len(bl['table'][0]))
+        self.assertEqual(21, len(bl['column_elements']))
+        self.assertEqual(16, len(bl['table'][0]))
         self.check_selected(bl)
         self.click_elements(bl)
         bl = self.get_books_list(1)
-        self.assertEqual(22, len(bl['table'][0]))
+        self.assertEqual(23, len(bl['table'][0]))
 
     def test_restricted_rights(self):
         bl = self.get_books_list(1)

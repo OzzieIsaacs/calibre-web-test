@@ -25,6 +25,7 @@ class TestEbookConvertCalibre(ParallelTestCase):
         super().setUpClass()
         # start email server
         cls.port = acquire_resource("port")
+
         cls.log_class("starting E-Mail Server")
         cls.email_server = AIOSMTPServer(
             hostname='127.0.0.1',
@@ -35,24 +36,20 @@ class TestEbookConvertCalibre(ParallelTestCase):
 
         cls.email_server.start()
 
-        try:
-            startup(cls, cls.py_version, {'config_calibre_dir':cls.temp_dir,
-                                          'config_kepubifypath':'',
-                                          'config_binariesdir':calibre_path()},
-                    port=cls.worker_port,
-                    app_dir=cls.app_dir,
-                    env={"APP_MODE": "test", "CALIBRE_PORT": cls.worker_port},
-                    lib_dest=cls.temp_dir
-                    )
+        startup(cls, cls.py_version, {'config_calibre_dir':cls.temp_dir,
+                                      'config_kepubifypath':'',
+                                      'config_binariesdir':calibre_path()},
+                port=cls.worker_port,
+                app_dir=cls.app_dir,
+                env={"APP_MODE": "test", "CALIBRE_PORT": cls.worker_port},
+                lib_dest=cls.temp_dir
+                )
 
-            cls.edit_user('admin', {'email': 'a5@b.com', 'kindle_mail': 'a1@b.com'})
-            cls.setup_server(True, {'mail_server':'127.0.0.1', 'mail_port':cls.port,
-                                    'mail_use_ssl':'None', 'mail_login':'name@host.com', 'mail_password_e':'1234',
-                                    'mail_from':'name@host.com'})
-            time.sleep(2)
-        except Exception as e:
-            cls._handle_setup_failure(e)
-            raise
+        cls.edit_user('admin', {'email': 'a5@b.com', 'kindle_mail': 'a1@b.com'})
+        cls.setup_server(True, {'mail_server':'127.0.0.1', 'mail_port':cls.port,
+                                'mail_use_ssl':'None', 'mail_login':'name@host.com', 'mail_password_e':'1234',
+                                'mail_from':'name@host.com'})
+        time.sleep(2)
 
     @classmethod
     def tearDownClass(cls, no=False):

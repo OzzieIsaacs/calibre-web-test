@@ -3,35 +3,41 @@
 __pycache__/
 *.py[cod]
 *$py.class
+/venv/
 
 # Distribution / packaging
 .Python
 env/
 eggs/
-test/files/
 .eggs/
 *.egg-info/
-.installed.cfg
 *.egg
+test/files/kepubify-linux-64bit
+test/files/client_secrets.json
+test/files/gdrive_credentials
+test/files/gmail.json
+
+# Test local/environment files
+test/config*.py
+/build/config*.py
+!test/config_files/
+!test/config_files/**
+test/geckodriver.exe
+test/outcome/
+test/venv/
+test_reports/
+test/files/kepubify-linux-64bit
+test/files/client_secrets.json
+test/files/gdrive_credentials
+test/files/gmail.json
+!test/Calibre_db/metadata.db
+*.key
+*.crt
+*.cert.pem
 
 # Helper files
 *.db
-!test/Calibre_db/metadata.db
 *.log
 
 # IDE
 .idea/
-*.bak
-*.log.*
-tags
-
-build/example_tasks.txt
-build/hints.txt
-selenium
-
-/venv/
-test_reports/
-*.key
-*.crt
-*.cert.pem
-/build/config.py

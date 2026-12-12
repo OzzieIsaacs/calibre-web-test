@@ -4,6 +4,7 @@ import multiprocessing
 import os
 import re
 import datetime
+import time
 import pkgutil
 import sys
 import glob
@@ -69,7 +70,7 @@ def discover_test_classes():
     return discovered
 
 
-def _test_queue_worker(worker_id, general_queue, result_queue, gdrive_queue=None):
+def _test_queue_worker(worker_id, general_queue, result_queue, status_queue=None, gdrive_queue=None):
     os.environ["TEST_WORKER_ID"] = str(worker_id)
     os.environ["TEST_PORT"] = str(BASE_PORT + worker_id)
 
@@ -93,7 +94,42 @@ def _test_queue_worker(worker_id, general_queue, result_queue, gdrive_queue=None
             return
 
         module_name, class_name = task
-        result_queue.put(run_test_class((module_name, class_name, worker_id)))
+        if status_queue is not None:
+            status_queue.put({
+                "event": "class_started",
+                "worker_id": worker_id,
+                "module": module_name,
+                "class": class_name,
+                "time": datetime.datetime.now().strftime("%H:%M:%S"),
+            })
+
+        result = run_test_class((module_name, class_name, worker_id))
+
+        if status_queue is not None:
+            status_queue.put({
+                "event": "class_finished",
+                "worker_id": worker_id,
+                "module": module_name,
+                "class": class_name,
+                "time": datetime.datetime.now().strftime("%H:%M:%S"),
+                "success": result.get("success"),
+                "tests_run": result.get("tests_run"),
+                "failures": result.get("failures"),
+                "errors": result.get("errors"),
+                "skipped": result.get("skipped"),
+                "error_message": result.get("error"),
+            })
+
+        result_queue.put(result)
+
+        if status_queue is not None:
+            status_queue.put({
+                "event": "result_queued",
+                "worker_id": worker_id,
+                "module": module_name,
+                "class": class_name,
+                "time": datetime.datetime.now().strftime("%H:%M:%S"),
+            })
 
 
 # =========================================================
@@ -174,6 +210,12 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--result-timeout",
+        type=int,
+        default=900,
+        help="Max idle seconds while waiting for worker results",
+    )
     # parser.add_argument("--nopoweroff", type=int, default=1)
     args = parser.parse_args()
 
@@ -246,6 +288,7 @@ def main():
 
     general_queue = multiprocessing.Queue()
     result_queue = multiprocessing.Queue()
+    status_queue = multiprocessing.Queue()
     gdrive_queue = multiprocessing.Queue() if gdrive_tasks else None
 
     for task in general_tasks:
@@ -262,7 +305,7 @@ def main():
     for worker_id in range(max(args.workers - 1, 0)):
         process = multiprocessing.Process(
             target=_test_queue_worker,
-            args=(worker_id, general_queue, result_queue),
+            args=(worker_id, general_queue, result_queue, status_queue),
         )
         process.start()
         workers.append(process)
@@ -270,15 +313,90 @@ def main():
     special_worker_id = max(args.workers - 1, 0)
     special_worker = multiprocessing.Process(
         target=_test_queue_worker,
-        args=(special_worker_id, general_queue, result_queue, gdrive_queue),
+        args=(special_worker_id, general_queue, result_queue, status_queue, gdrive_queue),
     )
     special_worker.start()
     workers.append(special_worker)
 
-    results = [result_queue.get() for _ in range(len(discovered))]
+    expected_results = len(discovered)
+    results = []
+    collection_failed = False
+    collection_error = ""
+    last_result_time = time.monotonic()
+    poll_interval = 5
+    latest_worker_status = {}
+
+    def drain_status_events():
+        while True:
+            try:
+                status = status_queue.get_nowait()
+            except Empty:
+                break
+
+            worker_id = status.get("worker_id")
+            latest_worker_status[worker_id] = status
+            status_line = (
+                f"[System] Worker {worker_id} status={status.get('event')} "
+                f"class={status.get('class')} time={status.get('time')}"
+            )
+            print(status_line)
+
+    while len(results) < expected_results:
+        drain_status_events()
+        try:
+            results.append(result_queue.get(timeout=poll_interval))
+            last_result_time = time.monotonic()
+            drain_status_events()
+            continue
+        except Empty:
+            pass
+
+        crashed_workers = [
+            process for process in workers
+            if not process.is_alive() and process.exitcode not in (0, None)
+        ]
+        if crashed_workers:
+            collection_failed = True
+            collection_error = (
+                "Worker crashed while collecting test results: "
+                + ", ".join(
+                    f"pid={process.pid}, exitcode={process.exitcode}"
+                    for process in crashed_workers
+                )
+            )
+            print(f"[System] {collection_error}")
+            break
+
+        idle_seconds = time.monotonic() - last_result_time
+        if idle_seconds >= args.result_timeout:
+            collection_failed = True
+            worker_states = ", ".join(
+                f"pid={process.pid}, alive={process.is_alive()}, exitcode={process.exitcode}"
+                for process in workers
+            )
+            status_snapshot = ", ".join(
+                f"worker={worker_id} event={status.get('event')} class={status.get('class')} time={status.get('time')}"
+                for worker_id, status in sorted(latest_worker_status.items())
+            ) or "none"
+            collection_error = (
+                f"Timed out after {args.result_timeout}s without new worker result. "
+                f"Received {len(results)}/{expected_results} results. "
+                f"Worker states: {worker_states}. "
+                f"Latest worker status: {status_snapshot}"
+            )
+            print(f"[System] {collection_error}")
+            break
 
     for process in workers:
-        process.join()
+        process.join(timeout=5)
+
+    for process in workers:
+        if process.is_alive():
+            print(f"[System] Terminating stuck worker pid={process.pid}")
+            process.terminate()
+
+    for process in workers:
+        process.join(timeout=5)
 
     print("\n====================")
     print("FINAL RESULTS")
@@ -296,11 +414,15 @@ def main():
         if not r["success"]:
             failed = True
 
-    html_file = combine_reports()
-    # E-Mail tests finished
-    result_json = os.path.join(os.path.join(os.path.dirname(__file__), OUTPUT_FILE))
+    if collection_failed:
+        failed = True
+        print(f"[System] Incomplete result collection: {collection_error}")
 
-    finishing_notifier(html_file)
+    combine_reports()
+    # E-Mail tests finished
+    result_json = OUTPUT_FILE
+
+    finishing_notifier(result_json)
     if os.path.isfile(result_json):
         result_move(result_json)
     poweroff(power)

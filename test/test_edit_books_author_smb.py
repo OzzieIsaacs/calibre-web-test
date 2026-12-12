@@ -28,6 +28,15 @@ class TestEditAuthorsSmb(ParallelTestCase):
             cls._handle_setup_failure(e)
             raise
 
+    @classmethod
+    def tearDownClass(cls):
+        files_dir = os.path.join(base_path, "files")
+        for generated_file in ("author.epub", "tag.epub", "title.epub"):
+            file_path = os.path.join(files_dir, generated_file)
+            if os.path.isfile(file_path):
+                os.remove(file_path)
+        super().tearDownClass()
+
     def test_change_book_to_new_author(self):
         old_path = os.path.join(SMB_LIB, "Leo Baskerville", "book8 (8)")
         new_author = "Unique Regression Author"

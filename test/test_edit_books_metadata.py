@@ -28,6 +28,10 @@ class TestLoadMetadata(ParallelTestCase):
             raise
 
     def test_load_metadata(self):
+        def click_provider_toggle(provider_checkbox):
+            provider_id = provider_checkbox.get_attribute("id")
+            self.check_element_on_page((By.CSS_SELECTOR, "label[for=\"{}\"]".format(provider_id))).click()
+
         self.get_book_details(1)
         self.check_element_on_page((By.ID, "edit_book")).click()
         original_cover = self.check_element_on_page((By.ID, "detailcover")).screenshot_as_png
@@ -67,13 +71,13 @@ class TestLoadMetadata(ParallelTestCase):
         # Keep only one source active to ensure follow-up checks are deterministic.
         for source, checkbox in source_to_checkbox.items():
             if source != active_source and checkbox.is_selected():
-                checkbox.click()
+                click_provider_toggle(checkbox)
         results = self.find_metadata_results()
         self.assertEqual(active_count, len(results))
-        source_to_checkbox[active_source].click()
+        click_provider_toggle(source_to_checkbox[active_source])
         results = self.find_metadata_results()
         self.assertEqual(0, len(results))
-        source_to_checkbox[active_source].click()
+        click_provider_toggle(source_to_checkbox[active_source])
         results = self.find_metadata_results()
         self.assertEqual(active_count, len(results))
         # leave Dialog
@@ -89,11 +93,11 @@ class TestLoadMetadata(ParallelTestCase):
         results = self.find_metadata_results()
         self.assertEqual(active_count, len(results))
         secondary_checkbox = google if active_source != 'https://books.google.com/' else comic_vine
-        secondary_checkbox.click()
+        click_provider_toggle(secondary_checkbox)
         time.sleep(8)
         results = self.find_metadata_results()
         self.assertGreaterEqual(len(results), active_count)
-        secondary_checkbox.click()
+        click_provider_toggle(secondary_checkbox)
         # redo a new search,
         # activate the other search element, check new search results visible
         search = self.check_element_on_page((By.ID, "keyword"))
@@ -104,7 +108,7 @@ class TestLoadMetadata(ParallelTestCase):
         results = self.find_metadata_results()
         self.assertGreater(len(results), 0, "Error, No results for metadata query")
         single_source_results = len(results)
-        secondary_checkbox.click()
+        click_provider_toggle(secondary_checkbox)
         time.sleep(8)
         results = self.find_metadata_results()
         self.assertGreaterEqual(len(results), single_source_results)
@@ -136,9 +140,9 @@ class TestLoadMetadata(ParallelTestCase):
         comic_vine = self.check_element_on_page((By.ID, "show-ComicVine"))
         google = self.check_element_on_page((By.ID, "show-Google Books"))
         if not comic_vine.is_selected():
-            comic_vine.click()
+            click_provider_toggle(comic_vine)
         if not google.is_selected():
-            google.click()
+            click_provider_toggle(google)
         results = []
         for term in ("Buchtitel", "Clark"):
             search = self.check_element_on_page((By.ID, "keyword"))
@@ -211,8 +215,8 @@ class TestLoadMetadata(ParallelTestCase):
         google = self.check_element_on_page((By.ID, "show-Google Books"))
         self.assertTrue(comic_vine.is_selected())
         self.assertTrue(google.is_selected())
-        google.click()
-        comic_vine.click()
+        click_provider_toggle(google)
+        click_provider_toggle(comic_vine)
         self.assertFalse(comic_vine.is_selected())
         self.assertFalse(google.is_selected())
         search = self.check_element_on_page((By.ID, "keyword"))
@@ -223,8 +227,8 @@ class TestLoadMetadata(ParallelTestCase):
         results = self.find_metadata_results()
         self.assertEqual(0, len(results))
         # check chinese character search
-        google.click()
-        comic_vine.click()
+        click_provider_toggle(google)
+        click_provider_toggle(comic_vine)
         search = self.check_element_on_page((By.ID, "keyword"))
         search.clear()
         search.send_keys("西遊記")

@@ -25,7 +25,7 @@ STATE_FILE = os.path.join(RESOURCE_DIR, "resources.json")
 LOCK_FILE = os.path.join(RESOURCE_DIR, "resources.lock")
 
 log_now = datetime.now().strftime("%H%M%S")
-LOG_FILE = os.path.join(TEST_BASE, f"test_runner_{log_now}.log")
+LOG_FILE = os.path.join(base_path, "outcome",  f"test_runner_{log_now}.log")
 
 
 logger = logging.getLogger("calibre_web_test.test_runner")
@@ -254,6 +254,33 @@ class ParallelTestCase(unittest.TestCase, ui_class):
     driver = None
     p = None
     tearDown_exceptions = []
+
+    @classmethod
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+
+        original_set_up_class = cls.__dict__.get("setUpClass")
+        if original_set_up_class is None:
+            return
+
+        set_up_class_callable = (
+            original_set_up_class.__func__
+            if isinstance(original_set_up_class, classmethod)
+            else original_set_up_class
+        )
+        if getattr(set_up_class_callable, "_cwt_setup_wrapper", False):
+            return
+
+        def wrapped_set_up_class(subclass, *args, **kwargs):
+            try:
+                return set_up_class_callable(subclass, *args, **kwargs)
+            except Exception as error:
+                if callable(getattr(subclass, "_handle_setup_failure", None)):
+                    subclass._handle_setup_failure(error)
+                raise
+
+        wrapped_set_up_class._cwt_setup_wrapper = True
+        setattr(cls, "setUpClass", classmethod(wrapped_set_up_class))
 
     @classmethod
     def log_class(cls, message):
